@@ -45,7 +45,8 @@
 
 var W = 390, H = 844;
 var DPR = Math.min(window.devicePixelRatio || 1, 2);
-var TOUCH_LIFT = 76;
+var HANDLE_DX = 62, HANDLE_DY = 104;
+var HANDLE_ANG = Math.atan2(HANDLE_DY, HANDLE_DX); // ~1.033 rad，工具手柄正好落在指尖下方的握持区
 var GRAB_PAD = 14;
 var ALIGN_MIN = 0.62;
 var REVERSE_DOT = -0.68;
@@ -1044,6 +1045,13 @@ function resetLevel(li) {
   });
 
   buildSkinForLevel(L);
+  if (S.hairs.length) {
+    S.tip.x = S.hairs[0].x + 28;
+    S.tip.y = S.hairs[0].y + 22;
+    S.pointer.x = S.tip.x + HANDLE_DX;
+    S.pointer.y = S.tip.y + HANDLE_DY;
+    S.pointer.seen = true;
+  }
   setBfReaction('calm', L.introLine, 4.0);
 }
 
@@ -1108,9 +1116,58 @@ function toLogical(e) {
 }
 
 function updateTip(p) {
-  var lift = (p.type === 'touch') ? (S.phase === 'wash' ? 54 : TOUCH_LIFT) : 0;
   S.pointer.x = p.x; S.pointer.y = p.y; S.pointer.type = p.type;
-  S.tip.x = p.x; S.tip.y = clamp(p.y - lift, 60, H - 40);
+  if (p.type === 'touch') {
+    var dx = (S.phase === 'wash') ? 42 : HANDLE_DX;
+    var dy = (S.phase === 'wash') ? 84 : HANDLE_DY;
+    S.tip.x = clamp(p.x - dx, 18, W - 18);
+    S.tip.y = clamp(p.y - dy, 80, H - 60);
+  } else {
+    S.tip.x = p.x; S.tip.y = p.y;
+  }
+}
+
+function engageTarget(idx, p) {
+  var h = S.hairs[idx];
+  if (!h || h.done) return false;
+  var needTool = toolFor(h);
+  S.firstActionDone = true;
+
+  // 如果拿错工具，温和提醒并高亮正确工具（短冷却防刷屏）
+  if (S.tool !== needTool) {
+    if (S.t - (h._wrongAt || -99) > 1.2) {
+      h._wrongAt = S.t;
+      h.wrongNotified = true;
+      S.wrong++;
+      h.red = Math.min(1, h.red + 0.55);
+      h.shake = 0.8;
+      S.pulseTool = needTool;
+      S.pulseT = 2.6;
+      Audio.wince();
+      var tipMsg = '换「' + TOOLS_META[needTool].name + '」试试';
+      if (h.type === 'blackhead' && h.fused && !h.soft) {
+        S.chips++;
+        tipMsg = '先用棉签敷软哦';
+        setBfReaction('wince', '嘶…太硬了，先用棉签敷软再挤吧！', 2.6);
+      } else if (h.type === 'underhair' && h.open < 1) {
+        S.pokes++;
+        tipMsg = '先用挑针挑开';
+        setBfReaction('wince', '埋在皮下夹不到啦，先用挑针挑一下～', 2.6);
+      } else {
+        setBfReaction('wince', '这个好像该换' + TOOLS_META[needTool].name + '哦～', 2.4);
+      }
+      spawnFloat(h.x, h.y - 26, tipMsg, '#ffd9b3');
+    }
+    return false;
+  }
+
+  h.held = true;
+  h._lx = p.x; h._ly = p.y;
+  h._t = performance.now();
+  h.v = 0; h.overStreak = false; h.revAcc = 0;
+  S.holding = idx;
+  Audio.grab();
+  return true;
 }
 
 function onDown(p) {
@@ -1177,53 +1234,9 @@ function onDown(p) {
     }
   }
 
-  // 抓取患处（触屏优先用上抬工具尖判定；若直接点在患处上也能顺滑抓到）
+  // 始终用“工具尖端”去接触患处：手指握在右下方手柄处，绝不遮挡患处
   var idx = tryGrab(S.tip.x, S.tip.y);
-  if (idx < 0 && p.type === 'touch') {
-    idx = tryGrab(p.x, p.y);
-    if (idx >= 0) {
-      S.tip.x = S.hairs[idx].x;
-      S.tip.y = S.hairs[idx].y;
-    }
-  }
-  if (idx >= 0) {
-    var h = S.hairs[idx];
-    var needTool = toolFor(h);
-    S.firstActionDone = true;
-
-    // 如果拿错工具，温和提醒并高亮正确工具，不直接卡死
-    if (S.tool !== needTool) {
-      h.wrongNotified = true;
-      S.wrong++;
-      h.red = Math.min(1, h.red + 0.55);
-      h.shake = 0.8;
-      S.pulseTool = needTool;
-      S.pulseT = 2.6;
-      Audio.wince();
-      var tipMsg = '换「' + TOOLS_META[needTool].name + '」试试';
-      if (h.type === 'blackhead' && h.fused && !h.soft) {
-        S.chips++;
-        tipMsg = '先用棉签敷软哦';
-        setBfReaction('wince', '嘶…太硬了，先用棉签敷软再挤吧！', 2.6);
-      } else if (h.type === 'underhair' && h.open < 1) {
-        S.pokes++;
-        tipMsg = '先用挑针挑开';
-        setBfReaction('wince', '埋在皮下夹不到啦，先用挑针挑一下～', 2.6);
-      } else {
-        setBfReaction('wince', '这个好像该换' + TOOLS_META[needTool].name + '哦～', 2.4);
-      }
-      spawnFloat(h.x, h.y - 26, tipMsg, '#ffd9b3');
-      S.pointer.down = false;
-      return;
-    }
-
-    h.held = true;
-    h._lx = p.x; h._ly = p.y;
-    h._t = performance.now();
-    h.v = 0; h.overStreak = false; h.revAcc = 0;
-    S.holding = idx;
-    Audio.grab();
-  }
+  if (idx >= 0) engageTarget(idx, p);
 }
 
 function onMove(p) {
@@ -1238,6 +1251,11 @@ function onMove(p) {
 
   // 更新悬停状态
   S.hovered = S.holding >= 0 ? S.holding : tryGrab(S.tip.x, S.tip.y);
+
+  // 握住手柄滑动时，工具尖端碰到患处即自动夹住/贴合，无需松手重按！
+  if (S.pointer.down && S.holding < 0 && S.hovered >= 0) {
+    engageTarget(S.hovered, p);
+  }
 
   if (!S.pointer.down || S.holding < 0) return;
 
@@ -1950,28 +1968,26 @@ function drawActiveTool() {
   if (!S.pointer.seen || S.phase !== 'play') return;
   var tx = S.tip.x, ty = S.tip.y;
   var pressed = S.pointer.down ? 1 : 0;
-  // 按下时阴影贴近工具（接触皮肤感），悬空时阴影偏移（立体悬浮感）
-  var shOffX = lerp(14, 3, pressed);
-  var shOffY = lerp(18, 4, pressed);
+  var shOffX = lerp(12, 3, pressed);
+  var shOffY = lerp(16, 4, pressed);
   var shAlpha = lerp(0.16, 0.30, pressed);
+  var ang = HANDLE_ANG; // 工具手柄严格沿握持方向延伸，手指按在手柄上绝不挡住患处
 
   ctx.save();
   if (S.tool === 'tweezer') {
-    var pinch = pressed ? 0.5 : 5.5;
-    // 接触影
+    var pinch = (pressed || S.holding >= 0) ? 0.5 : 5.5;
     ctx.save();
     ctx.translate(tx + shOffX, ty + shOffY);
-    ctx.rotate(0.42);
+    ctx.rotate(ang);
     ctx.strokeStyle = 'rgba(72,38,24,' + shAlpha.toFixed(3) + ')';
-    ctx.lineWidth = 5;
+    ctx.lineWidth = 5.5;
     ctx.lineCap = 'round';
-    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(135, 0); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(148, 0); ctx.stroke();
     ctx.restore();
 
-    // 精致拉丝不锈钢镊子
     ctx.save();
     ctx.translate(tx, ty);
-    ctx.rotate(0.42);
+    ctx.rotate(ang);
     var mGrad = ctx.createLinearGradient(0, -10, 0, 12);
     mGrad.addColorStop(0, '#f4f6f8');
     mGrad.addColorStop(0.45, '#cfd5dc');
@@ -1979,30 +1995,26 @@ function drawActiveTool() {
     mGrad.addColorStop(1, '#dfe4ea');
     ctx.strokeStyle = mGrad;
     ctx.lineCap = 'round';
-    ctx.lineWidth = 3.2;
-    // 上臂
-    ctx.beginPath(); ctx.moveTo(0, -pinch * 0.5); ctx.quadraticCurveTo(55, -7 - pinch * 0.25, 150, -3); ctx.stroke();
-    // 下臂
-    ctx.beginPath(); ctx.moveTo(0, pinch * 0.5); ctx.quadraticCurveTo(55, 7 + pinch * 0.25, 150, 3); ctx.stroke();
-    // 高光脊
+    ctx.lineWidth = 3.4;
+    ctx.beginPath(); ctx.moveTo(0, -pinch * 0.5); ctx.quadraticCurveTo(58, -7 - pinch * 0.25, 158, -3); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(0, pinch * 0.5); ctx.quadraticCurveTo(58, 7 + pinch * 0.25, 158, 3); ctx.stroke();
     ctx.strokeStyle = 'rgba(255,255,255,0.65)';
     ctx.lineWidth = 1;
-    ctx.beginPath(); ctx.moveTo(8, -pinch * 0.45 - 1); ctx.quadraticCurveTo(55, -8, 145, -4); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(8, -pinch * 0.45 - 1); ctx.quadraticCurveTo(58, -8, 152, -4); ctx.stroke();
     ctx.restore();
   } else if (S.tool === 'ring') {
-    // 粉刺环
     ctx.save();
     ctx.translate(tx + shOffX, ty + shOffY);
-    ctx.rotate(0.48);
+    ctx.rotate(ang);
     ctx.strokeStyle = 'rgba(72,38,24,' + shAlpha.toFixed(3) + ')';
     ctx.lineWidth = 4;
     ctx.beginPath(); ctx.ellipse(0, 0, 13, 10, 0, 0, Math.PI * 2); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(13, 0); ctx.lineTo(130, 0); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(13, 0); ctx.lineTo(148, 0); ctx.stroke();
     ctx.restore();
 
     ctx.save();
     ctx.translate(tx, ty);
-    ctx.rotate(0.48);
+    ctx.rotate(ang);
     var rGrad = ctx.createLinearGradient(-14, -12, 14, 12);
     rGrad.addColorStop(0, '#ffffff');
     rGrad.addColorStop(0.5, '#c4ccd4');
@@ -2010,38 +2022,34 @@ function drawActiveTool() {
     ctx.strokeStyle = rGrad;
     ctx.lineWidth = 3.2;
     ctx.beginPath(); ctx.ellipse(0, 0, 13, 10, 0, 0, Math.PI * 2); ctx.stroke();
-    // 金属柄
-    ctx.lineWidth = 5;
+    ctx.lineWidth = 5.4;
     ctx.lineCap = 'round';
-    ctx.beginPath(); ctx.moveTo(13, 0); ctx.lineTo(145, 0); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(13, 0); ctx.lineTo(156, 0); ctx.stroke();
     ctx.strokeStyle = 'rgba(255,255,255,0.6)';
     ctx.lineWidth = 1.2;
-    ctx.beginPath(); ctx.moveTo(16, -1.5); ctx.lineTo(140, -1.5); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(16, -1.5); ctx.lineTo(150, -1.5); ctx.stroke();
     ctx.restore();
   } else if (S.tool === 'cotton') {
-    // 温润棉签（蓬松柔和棉头 + 暖木杆）
     ctx.save();
     ctx.translate(tx + shOffX, ty + shOffY);
-    ctx.rotate(0.55);
+    ctx.rotate(ang);
     ctx.fillStyle = 'rgba(72,38,24,' + shAlpha.toFixed(3) + ')';
     ctx.beginPath(); ctx.ellipse(0, 0, 11, 8, 0, 0, Math.PI * 2); ctx.fill();
     ctx.strokeStyle = 'rgba(72,38,24,' + shAlpha.toFixed(3) + ')';
     ctx.lineWidth = 4;
-    ctx.beginPath(); ctx.moveTo(10, 0); ctx.lineTo(135, 0); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(10, 0); ctx.lineTo(148, 0); ctx.stroke();
     ctx.restore();
 
     ctx.save();
     ctx.translate(tx, ty);
-    ctx.rotate(0.55);
-    // 浅木杆
+    ctx.rotate(ang);
     ctx.strokeStyle = '#e5cfa8';
-    ctx.lineWidth = 4.2;
+    ctx.lineWidth = 4.6;
     ctx.lineCap = 'round';
-    ctx.beginPath(); ctx.moveTo(10, 0); ctx.lineTo(145, 0); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(10, 0); ctx.lineTo(156, 0); ctx.stroke();
     ctx.strokeStyle = '#c9ac7f';
     ctx.lineWidth = 1;
-    ctx.beginPath(); ctx.moveTo(12, 1.5); ctx.lineTo(145, 1.5); ctx.stroke();
-    // 蓬松棉头
+    ctx.beginPath(); ctx.moveTo(12, 1.5); ctx.lineTo(156, 1.5); ctx.stroke();
     var cg = ctx.createRadialGradient(-3, -3, 1, 0, 0, 12);
     cg.addColorStop(0, '#ffffff');
     cg.addColorStop(0.7, '#f7f1ea');
@@ -2050,28 +2058,48 @@ function drawActiveTool() {
     ctx.beginPath(); ctx.ellipse(0, 0, 11.5, 8.2, 0, 0, Math.PI * 2); ctx.fill();
     ctx.restore();
   } else if (S.tool === 'pick') {
-    // 极细挑针
     ctx.save();
     ctx.translate(tx + shOffX, ty + shOffY);
-    ctx.rotate(0.46);
+    ctx.rotate(ang);
     ctx.strokeStyle = 'rgba(72,38,24,' + shAlpha.toFixed(3) + ')';
     ctx.lineWidth = 2.5;
-    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(140, 0); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(150, 0); ctx.stroke();
     ctx.restore();
 
     ctx.save();
     ctx.translate(tx, ty);
-    ctx.rotate(0.46);
+    ctx.rotate(ang);
     ctx.strokeStyle = '#d8dfe6';
     ctx.lineCap = 'round';
     ctx.lineWidth = 1.6;
     ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(42, 0); ctx.stroke();
     ctx.strokeStyle = '#b4bec8';
-    ctx.lineWidth = 4.5;
-    ctx.beginPath(); ctx.moveTo(42, 0); ctx.lineTo(150, 0); ctx.stroke();
+    ctx.lineWidth = 5;
+    ctx.beginPath(); ctx.moveTo(42, 0); ctx.lineTo(158, 0); ctx.stroke();
     ctx.strokeStyle = 'rgba(255,255,255,0.75)';
     ctx.lineWidth = 1;
-    ctx.beginPath(); ctx.moveTo(44, -1.2); ctx.lineTo(145, -1.2); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(44, -1.2); ctx.lineTo(152, -1.2); ctx.stroke();
+    ctx.restore();
+  }
+
+  // 手柄末端的柔和“握持区”光圈（直观告诉手机玩家：手指按在手柄这儿拖，完全不遮挡患处）
+  var gx = tx + HANDLE_DX, gy = ty + HANDLE_DY;
+  if (gx > 12 && gx < W - 12 && gy > 100 && gy < H - 80) {
+    var pulse = 0.5 + 0.5 * Math.sin(S.t * 4);
+    ctx.save();
+    ctx.fillStyle = pressed ? 'rgba(255,244,228,0.30)' : ('rgba(255,244,228,' + (0.16 + pulse * 0.10).toFixed(3) + ')');
+    ctx.strokeStyle = pressed ? 'rgba(255,248,238,0.85)' : ('rgba(255,246,232,' + (0.45 + pulse * 0.25).toFixed(3) + ')');
+    ctx.lineWidth = 1.8;
+    ctx.beginPath(); ctx.arc(gx, gy, pressed ? 17 : (19 + pulse * 2), 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    if (!S.firstActionDone) {
+      ctx.fillStyle = 'rgba(38,22,16,0.72)';
+      roundRect(ctx, gx - 48, gy + 24, 96, 22, 11); ctx.fill();
+      ctx.fillStyle = '#fff5e8';
+      ctx.font = '600 11px "PingFang SC","Microsoft YaHei",sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('按住手柄拖动', gx, gy + 35.5);
+    }
     ctx.restore();
   }
   ctx.restore();
