@@ -45,7 +45,7 @@
 
 var W = 390, H = 844;
 var DPR = Math.min(window.devicePixelRatio || 1, 2);
-var TOUCH_LIFT = 46;
+var TOUCH_LIFT = 76;
 var GRAB_PAD = 14;
 var ALIGN_MIN = 0.62;
 var REVERSE_DOT = -0.68;
@@ -1108,9 +1108,9 @@ function toLogical(e) {
 }
 
 function updateTip(p) {
-  var lift = (p.type === 'touch') ? TOUCH_LIFT : 0;
+  var lift = (p.type === 'touch') ? (S.phase === 'wash' ? 54 : TOUCH_LIFT) : 0;
   S.pointer.x = p.x; S.pointer.y = p.y; S.pointer.type = p.type;
-  S.tip.x = p.x; S.tip.y = p.y - lift;
+  S.tip.x = p.x; S.tip.y = clamp(p.y - lift, 60, H - 40);
 }
 
 function onDown(p) {
@@ -1160,7 +1160,7 @@ function onDown(p) {
   if (hitRect(p, S.ui.hudMute)) { Audio.toggleMute(); return; }
 
   if (S.phase === 'wash') {
-    washDown(p);
+    washDown(S.tip);
     return;
   }
 
@@ -1177,8 +1177,15 @@ function onDown(p) {
     }
   }
 
-  // 抓取患处
+  // 抓取患处（触屏优先用上抬工具尖判定；若直接点在患处上也能顺滑抓到）
   var idx = tryGrab(S.tip.x, S.tip.y);
+  if (idx < 0 && p.type === 'touch') {
+    idx = tryGrab(p.x, p.y);
+    if (idx >= 0) {
+      S.tip.x = S.hairs[idx].x;
+      S.tip.y = S.hairs[idx].y;
+    }
+  }
   if (idx >= 0) {
     var h = S.hairs[idx];
     var needTool = toolFor(h);
@@ -1224,7 +1231,7 @@ function onMove(p) {
   S.pointer.seen = true;
 
   if (S.phase === 'wash') {
-    if (S.pointer.down) washMove(p);
+    if (S.pointer.down) washMove(S.tip);
     return;
   }
   if (S.phase !== 'play') return;
@@ -2737,6 +2744,88 @@ cv.addEventListener('pointerup', function (e) {
 cv.addEventListener('pointercancel', release, { passive: true });
 cv.addEventListener('contextmenu', function (e) { e.preventDefault(); });
 
+/* ---------------------------------------------------------------- 美容微距放大镜（防手指遮挡） */
+var loupeAlpha = 0, loupeSide = 1; // 1 = 右上, -1 = 左上
+function drawMacroLoupe(dt) {
+  var show = (S.phase === 'play') && (S.holding >= 0 || (S.pointer.type === 'touch' && S.pointer.down));
+  loupeAlpha += ((show ? 1 : 0) - loupeAlpha) * Math.min(1, (dt || 0.016) * 14);
+  if (loupeAlpha < 0.02) return;
+
+  var h = S.holding >= 0 ? S.hairs[S.holding] : null;
+  var fx = h ? h.x : S.tip.x;
+  var fy = h ? h.y : S.tip.y;
+  var targetSide = fx < W * 0.5 ? 1 : -1;
+  loupeSide += (targetSide - loupeSide) * Math.min(1, (dt || 0.016) * 10);
+
+  var R = 64;
+  var lx = W * 0.5 + loupeSide * (W * 0.5 - R - 18);
+  var ly = 204;
+  var zoom = 2.3;
+  var srcR = R / zoom;
+  var sx = clamp(fx - srcR, 0, W - srcR * 2);
+  var sy = clamp(fy - srcR, 0, H - srcR * 2);
+
+  ctx.save();
+  ctx.globalAlpha = loupeAlpha;
+
+  ctx.save();
+  ctx.shadowColor = 'rgba(28,14,8,0.45)';
+  ctx.shadowBlur = 18;
+  ctx.shadowOffsetY = 6;
+  ctx.fillStyle = '#f1c7aa';
+  ctx.beginPath(); ctx.arc(lx, ly, R, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+
+  ctx.save();
+  ctx.beginPath(); ctx.arc(lx, ly, R, 0, Math.PI * 2); ctx.clip();
+  ctx.drawImage(
+    cv,
+    sx * DPR, sy * DPR, srcR * 2 * DPR, srcR * 2 * DPR,
+    lx - R, ly - R, R * 2, R * 2
+  );
+  var rimG = ctx.createRadialGradient(lx - R * 0.3, ly - R * 0.3, R * 0.1, lx, ly, R);
+  rimG.addColorStop(0, 'rgba(255,255,255,0.14)');
+  rimG.addColorStop(0.75, 'rgba(255,255,255,0)');
+  rimG.addColorStop(1, 'rgba(58,30,18,0.22)');
+  ctx.fillStyle = rimG;
+  ctx.fillRect(lx - R, ly - R, R * 2, R * 2);
+  ctx.restore();
+
+  var ringG = ctx.createLinearGradient(lx - R, ly - R, lx + R, ly + R);
+  ringG.addColorStop(0, '#fff4e0');
+  ringG.addColorStop(0.5, '#e8c18b');
+  ringG.addColorStop(1, '#fff1d6');
+  ctx.strokeStyle = ringG;
+  ctx.lineWidth = 3.2;
+  ctx.beginPath(); ctx.arc(lx, ly, R, 0, Math.PI * 2); ctx.stroke();
+
+  ctx.fillStyle = 'rgba(38,22,16,0.72)';
+  roundRect(ctx, lx - 34, ly + R - 11, 68, 20, 10); ctx.fill();
+  ctx.fillStyle = '#ffeede';
+  ctx.font = '600 10.5px "PingFang SC","Microsoft YaHei",sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('微距 2.3×', lx, ly + R - 0.5);
+  ctx.restore();
+}
+
+function drawTouchHandle() {
+  if (S.pointer.type !== 'touch' || !S.pointer.down || S.phase !== 'play') return;
+  var px = S.pointer.x, py = S.pointer.y;
+  var tx = S.tip.x, ty = S.tip.y;
+  if (Math.hypot(px - tx, py - ty) < 12) return;
+  ctx.save();
+  ctx.strokeStyle = 'rgba(255,248,238,0.42)';
+  ctx.lineWidth = 1.6;
+  ctx.setLineDash([4, 4]);
+  ctx.beginPath(); ctx.moveTo(px, py - 12); ctx.lineTo(tx, ty + 10); ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.strokeStyle = 'rgba(255,248,238,0.55)';
+  ctx.fillStyle = 'rgba(255,248,238,0.14)';
+  ctx.beginPath(); ctx.arc(px, py, 14, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  ctx.restore();
+}
+
 var lastTs = 0;
 function loop(ts) {
   if (!lastTs) lastTs = ts;
@@ -2822,6 +2911,8 @@ function loop(ts) {
     drawActiveTool();
     ctx.restore();
 
+    drawTouchHandle();
+    drawMacroLoupe(dt);
     drawHUD();
     drawTray();
     if (S.phase === 'result') drawResult();
