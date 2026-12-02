@@ -1862,22 +1862,51 @@ function onMove(p) {
     h.overStreak = false;
   }
 
-  // 00A) 鼻梁黑头群（撕拉鼻贴：0..0.45 贴敷抚平 → 0.45..1.0 向上匀速撕起带出整排黑头尖刺）
+  // 00A) 鼻梁黑头群（两步真实撕拉体验：Step 1 贴敷压实 → Step 2 捏住下沿向上撕扯，带拔丝张力与逐排剥离感）
   if (h.type === 'pore_cluster') {
-    if (h.p < 0.45) {
-      h.p = Math.min(0.45, h.p + (d / 65) * 0.45);
+    if (!h.stripStuck) {
+      h.p = Math.min(0.45, h.p + (d / 52) * 0.45);
       Audio.wipe();
+      if (Math.random() < 0.35) spawnParticles(S.tip.x, S.tip.y, 1, 'rgba(255,248,238,0.65)', 24);
       if (h.p >= 0.45) {
+        h.p = 0.45;
+        h.stripStuck = true;
+        h.peelTension = 0;
+        h.peelTilt = 0;
+        h.lastPeelStep = 0;
+        h.held = false; S.holding = -1; S.pointer.down = false;
+        S.shakeAmt = 1.6;
+        if (navigator.vibrate) try { navigator.vibrate(14); } catch (e) {}
         Audio.soothe();
-        spawnFloat(h.x, h.y - 34, '贴合干透！向上撕起鼻贴', '#fff6e0');
-        setBfReaction('calm', '慢点慢点，要向上撕起来啦！', 2.8);
+        spawnFloat(h.x, h.y - 38, '✓ 已贴合干透！按住下沿往上撕 ⬆', '#fff6e0');
+        setBfReaction('calm', '贴得很服帖！现在捏住下沿，慢慢往上撕开～', 3.0);
       }
       return;
     }
-    var upPush = -dy > 0 ? Math.max(-dy, d * 0.55) : d * 0.2;
-    h.p = Math.min(1, h.p + (upPush / h.need) * 0.55);
-    Audio.peel((h.p - 0.45) / 0.55);
-    if (h.p >= 1) completeTarget(S.holding);
+    // Step 2: 必须向上拖拽才能撕开（真实撕扯阻力与皮肤拉扯感）
+    var upPull = Math.max(0, -dy);
+    if (upPull > 0.25) {
+      h.p = Math.min(1, h.p + (upPull / (h.need * 1.45)) * 0.55);
+      var peelNow = clamp((h.p - 0.45) / 0.55, 0, 1);
+      h.peelTension = clamp(upPull * 0.14 + 0.38, 0, 1);
+      h.peelTilt = clamp((h.peelTilt || 0) * 0.72 + dx * 0.04, -1, 1);
+      S.shakeAmt = Math.max(S.shakeAmt, clamp(upPull * 0.12, 0.25, 1.8));
+      h.red = Math.min(0.72, (h.red || 0) + upPull * 0.0035);
+      Audio.peel(peelNow);
+      var pStep = Math.floor(peelNow * 9);
+      if (pStep > (h.lastPeelStep || 0)) {
+        h.lastPeelStep = pStep;
+        if (navigator.vibrate) try { navigator.vibrate(7); } catch (e) {}
+        var rC = h.size || 40;
+        var creaseY = h.y + rC * 0.68 - peelNow * (rC * 1.45);
+        spawnParticles(h.x + (Math.random() - 0.5) * rC * 1.1, creaseY, 2, '#f0d8a8', 38);
+      }
+      if (h.p >= 1) completeTarget(S.holding);
+    } else if (dy > 5 && h.p < 0.52 && S.t - (h._peelHintAt || -99) > 1.8) {
+      h._peelHintAt = S.t;
+      h.peelTension = 0.05;
+      spawnFloat(h.x, h.y + 34, '捏住下沿，向上拉动撕开 ⬆', '#ffe8c2');
+    }
     return;
   }
 
@@ -2464,36 +2493,104 @@ function drawPoreCluster(h) {
     var visBottomY = Math.min(h.y + sh * 0.5, peelLineY);
     var visH = Math.max(0, visBottomY - topY);
 
+    var tension = h.held ? (h.peelTension || 0) : 0;
+    if (!h.held && h.peelTension) h.peelTension *= 0.85;
+    var tiltX = (h.peelTilt || 0) * 6 * peelP;
+
     ctx.save();
-    ctx.globalAlpha = 0.88 * applyP;
+    ctx.globalAlpha = 0.92 * applyP;
+
+    // 撕扯时折痕下方淡淡的皮肤拉扯泛红与阴影
+    if (h.stripStuck && peelP > 0.01) {
+      var pullGlow = ctx.createLinearGradient(0, visBottomY - 4, 0, visBottomY + 14);
+      pullGlow.addColorStop(0, 'rgba(195,86,74,' + (0.26 + tension * 0.22).toFixed(3) + ')');
+      pullGlow.addColorStop(1, 'rgba(195,86,74,0)');
+      ctx.fillStyle = pullGlow;
+      ctx.fillRect(h.x - sw * 0.48, visBottomY - 2, sw * 0.96, 16);
+    }
+
     if (visH > 2) {
       ctx.fillStyle = '#faf6f0';
-      ctx.strokeStyle = 'rgba(218,204,190,0.9)';
+      ctx.strokeStyle = 'rgba(218,204,190,0.92)';
       ctx.lineWidth = 1.4;
       roundRect(ctx, h.x - sw * 0.5, topY, sw, visH, 14);
       ctx.fill(); ctx.stroke();
     }
-    // 向上翻卷的鼻贴背面（超解压视觉：背面粘满一排小黑头尖刺！）
-    if (peelP > 0.04) {
-      var curlH = Math.min(sh * 0.85, peelP * sh * 0.95);
-      ctx.fillStyle = '#f2ebe0';
-      ctx.strokeStyle = 'rgba(196,180,164,0.85)';
-      roundRect(ctx, h.x - sw * 0.48, visBottomY - curlH, sw * 0.96, curlH, 12);
+
+    // 正在折痕边缘被拉出的黑头「拔丝」张力纤维（真实撕扯感！）
+    if (h.stripStuck && peelP > 0.01 && peelP < 0.98) {
+      for (var f = 0; f < dots.length; f++) {
+        var df = dots[f];
+        var fy = h.y + df.dy;
+        var distCrease = fy - peelLineY;
+        if (distCrease > -3 && distCrease < 14) {
+          var fx = h.x + df.dx;
+          var stretchAlpha = clamp(1 - Math.abs(distCrease - 5) / 10, 0.2, 0.95);
+          ctx.strokeStyle = 'rgba(232,206,154,' + stretchAlpha.toFixed(3) + ')';
+          ctx.lineWidth = Math.max(1.1, df.r * 0.62);
+          ctx.beginPath();
+          ctx.moveTo(fx, fy);
+          ctx.lineTo(fx + tiltX * 0.35, visBottomY - 2 - tension * 4);
+          ctx.stroke();
+        }
+      }
+    }
+
+    // 向上翻卷的鼻贴背面（超解压视觉：随手指微微倾斜，背面粘满一排小黑头尖刺！）
+    if (peelP > 0.03) {
+      var curlH = Math.min(sh * 0.92, peelP * sh * 1.02 + tension * 5);
+      ctx.save();
+      ctx.shadowColor = 'rgba(84,48,34,0.22)';
+      ctx.shadowBlur = 10;
+      ctx.shadowOffsetY = 4;
+      var backG = ctx.createLinearGradient(0, visBottomY - curlH, 0, visBottomY);
+      backG.addColorStop(0, '#eee5d8');
+      backG.addColorStop(1, '#f7f1e7');
+      ctx.fillStyle = backG;
+      ctx.strokeStyle = 'rgba(196,180,164,0.9)';
+      roundRect(ctx, h.x - sw * 0.48 + tiltX, visBottomY - curlH, sw * 0.96, curlH, 12);
       ctx.fill(); ctx.stroke();
+      ctx.restore();
+
       // 贴纸背面粘下来的黑头油脂小尖刺
       for (var k = 0; k < dots.length; k++) {
         var dk = dots[k];
         if (h.y + dk.dy <= peelLineY) continue;
-        var sx = h.x + dk.dx * 0.92;
+        var sx = h.x + dk.dx * 0.92 + tiltX;
         var sy = visBottomY - (h.y + dk.dy - peelLineY) * 0.55;
         if (sy > visBottomY - curlH + 5 && sy < visBottomY - 3) {
           ctx.fillStyle = '#4a3226';
           ctx.beginPath(); ctx.arc(sx, sy, dk.r * 0.72, 0, Math.PI * 2); ctx.fill();
           ctx.strokeStyle = '#ead4a6';
-          ctx.lineWidth = 1.3;
-          ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(sx, sy - 4.5); ctx.stroke();
+          ctx.lineWidth = 1.35;
+          ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(sx, sy - 5.2); ctx.stroke();
         }
       }
+    }
+
+    // Step 2 刚贴合完成时：底部翘起的呼吸撕拉耳标 + 向上动态箭头，明确引导「按住下沿往上撕」
+    if (h.stripStuck && peelP < 0.14) {
+      var tabPulse = 0.5 + 0.5 * Math.sin(S.t * 6.5);
+      var tabY = visBottomY - 2;
+      ctx.save();
+      ctx.globalAlpha = 1;
+      // 微微翘起的下沿折角
+      ctx.fillStyle = '#fff9f0';
+      ctx.strokeStyle = 'rgba(126,236,192,' + (0.65 + tabPulse * 0.35).toFixed(3) + ')';
+      ctx.lineWidth = 1.8;
+      roundRect(ctx, h.x - 36, tabY - 6, 72, 16, 8);
+      ctx.fill(); ctx.stroke();
+      // 向上引导文字与跳动箭头
+      var arrowShift = Math.sin(S.t * 6.5) * 3;
+      ctx.fillStyle = 'rgba(34,20,14,0.82)';
+      roundRect(ctx, h.x - 52, tabY + 14 + arrowShift, 104, 22, 11);
+      ctx.fill();
+      ctx.fillStyle = '#9ef5d4';
+      ctx.font = '600 10.5px "PingFang SC","Microsoft YaHei",sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('⬆ 按住下沿往上撕', h.x, tabY + 25 + arrowShift);
+      ctx.restore();
     }
     ctx.restore();
   }
@@ -3434,20 +3531,41 @@ function drawActiveTool() {
     ctx.beginPath(); ctx.arc(24, 0, 5, 0, Math.PI * 2); ctx.fill();
     ctx.restore();
   } else if (S.tool === 'strip') {
-    // 撕拉鼻贴（捏着一角的哑光白贴片）
+    var anyStuckStrip = false;
+    for (var si = 0; si < S.hairs.length; si++) {
+      if (S.hairs[si].type === 'pore_cluster' && S.hairs[si].stripStuck && !S.hairs[si].done) {
+        anyStuckStrip = true;
+        break;
+      }
+    }
     ctx.save();
     ctx.translate(tx, ty);
     ctx.rotate(ang);
-    ctx.fillStyle = 'rgba(252,248,242,0.92)';
-    ctx.strokeStyle = '#d4c6b8';
-    ctx.lineWidth = 1.5;
-    roundRect(ctx, -18, -14, 46, 28, 10); ctx.fill(); ctx.stroke();
-    // 牵引细柄引导至握持点
-    ctx.strokeStyle = 'rgba(255,244,234,0.45)';
-    ctx.lineWidth = 2;
-    ctx.setLineDash([4, 4]);
-    ctx.beginPath(); ctx.moveTo(28, 0); ctx.lineTo(120, 0); ctx.stroke();
-    ctx.setLineDash([]);
+    if (anyStuckStrip) {
+      // Step 2 撕扯态：鼻贴已贴在鼻梁上，光标变为「捏住边角」的轻盈夹持环
+      ctx.fillStyle = pressed ? 'rgba(158,245,212,0.38)' : 'rgba(255,248,238,0.28)';
+      ctx.strokeStyle = pressed ? '#8ef5cc' : 'rgba(255,246,232,0.92)';
+      ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(0, 0, pressed ? 10 : 12, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#fff9f0';
+      ctx.beginPath(); ctx.arc(0, 0, 3, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = 'rgba(255,244,234,0.42)';
+      ctx.lineWidth = 1.8;
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath(); ctx.moveTo(13, 0); ctx.lineTo(120, 0); ctx.stroke();
+      ctx.setLineDash([]);
+    } else {
+      // Step 1 贴敷态：手持待贴的哑光白鼻贴片
+      ctx.fillStyle = 'rgba(252,248,242,0.94)';
+      ctx.strokeStyle = '#d4c6b8';
+      ctx.lineWidth = 1.5;
+      roundRect(ctx, -18, -14, 46, 28, 10); ctx.fill(); ctx.stroke();
+      ctx.strokeStyle = 'rgba(255,244,234,0.45)';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath(); ctx.moveTo(28, 0); ctx.lineTo(120, 0); ctx.stroke();
+      ctx.setLineDash([]);
+    }
     ctx.restore();
   } else if (S.tool === 'scrubber') {
     // 超声波铲皮机（银色扁平微震金属铲头 + 珍珠白机身）
