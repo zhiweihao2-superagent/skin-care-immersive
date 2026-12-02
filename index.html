@@ -1147,14 +1147,55 @@ function hairGeom(h) {
   } else {
     exposed = h.len + (h.hidden || 90) * h.p;
   }
-  var tug = h.tug || 0;
+
+  // 自然柔软弧度 + 弹性回弹微晃
+  var natBend = ((h.bend || 0.08) * 1.9 + (h.sway || 0) * 0.25) * exposed;
   var shake = h.shake ? Math.sin(S.t * 58) * h.shake * 4.5 : 0;
-  var tipX = h.x + gx * exposed + nx * (tug + shake);
-  var tipY = h.y + gy * exposed + ny * (tug + shake);
-  var bend = (h.bend || 0) * exposed;
-  var ctrlX = h.x + gx * exposed * 0.52 + nx * (bend + (tug + shake) * 0.55);
-  var ctrlY = h.y + gy * exposed * 0.52 + ny * (bend + (tug + shake) * 0.55);
-  return { gx: gx, gy: gy, nx: nx, ny: ny, exposed: exposed, tipX: tipX, tipY: tipY, ctrlX: ctrlX, ctrlY: ctrlY };
+  var restTipX = h.x + gx * exposed + nx * (natBend * 0.65 + shake);
+  var restTipY = h.y + gy * exposed + ny * (natBend * 0.65 + shake);
+
+  var tipX = restTipX, tipY = restTipY;
+  // 被镊子夹住时，柔软毛干会真实跟着镊子尖端弯折、摆动，不再像一根直直的硬棍！
+  if (h.held && S.tool === 'tweezer') {
+    var tx = S.tip.x - h.x, ty = S.tip.y - h.y;
+    var td = Math.hypot(tx, ty);
+    if (td > 2) {
+      // 允许毛干顺着镊子弯曲，但保持真实长度约束（拉松时会自然弯拱，拉紧时才会顺直）
+      var maxLen = Math.max(exposed, 14);
+      var clampedD = Math.min(td, maxLen * 1.04);
+      var tgtX = h.x + (tx / td) * clampedD;
+      var tgtY = h.y + (ty / td) * clampedD;
+      if (h._fx === undefined) { h._fx = restTipX; h._fy = restTipY; }
+      h._fx = lerp(h._fx, tgtX, 0.36);
+      h._fy = lerp(h._fy, tgtY, 0.36);
+      tipX = h._fx; tipY = h._fy;
+    }
+  } else if (h._fx !== undefined) {
+    h._fx = lerp(h._fx, restTipX, 0.22);
+    h._fy = lerp(h._fy, restTipY, 0.22);
+    tipX = h._fx; tipY = h._fy;
+    if (Math.hypot(h._fx - restTipX, h._fy - restTipY) < 0.4) {
+      h._fx = h._fy = undefined;
+    }
+  }
+
+  // 计算柔软三次贝塞尔控制点：根部顺毛囊长势伸出，中段柔和弯折过渡到毛尖
+  var chordX = tipX - h.x, chordY = tipY - h.y;
+  var chordLen = Math.hypot(chordX, chordY) || 1;
+  var slack = clamp(1 - chordLen / Math.max(exposed, 12), 0, 0.75);
+  var arch = natBend * (0.55 + slack * 1.4) + (h.tug || 0) * 0.45;
+  var c1x = h.x + gx * exposed * 0.38 + nx * (arch * 0.35);
+  var c1y = h.y + gy * exposed * 0.38 + ny * (arch * 0.35);
+  var c2x = h.x + chordX * 0.68 + nx * (arch * 0.85);
+  var c2y = h.y + chordY * 0.68 + ny * (arch * 0.85);
+  var ctrlX = (c1x + c2x) * 0.5;
+  var ctrlY = (c1y + c2y) * 0.5;
+
+  return {
+    gx: gx, gy: gy, nx: nx, ny: ny, exposed: exposed,
+    tipX: tipX, tipY: tipY, ctrlX: ctrlX, ctrlY: ctrlY,
+    c1x: c1x, c1y: c1y, c2x: c2x, c2y: c2y
+  };
 }
 
 function distToTarget(h, px, py) {
@@ -2442,19 +2483,27 @@ function drawHair(h) {
   ctx.fillStyle = poreG;
   ctx.beginPath(); ctx.arc(h.x, h.y, h.width * 2.1, 0, Math.PI * 2); ctx.fill();
 
+  // 采样柔软三次贝塞尔毛干点列（用于绘制根粗尖细的真实柔软毛发）
+  var steps = 14, pts = [];
+  for (var si = 0; si <= steps; si++) {
+    var t = si / steps, mt = 1 - t;
+    var bx = mt * mt * mt * h.x + 3 * mt * mt * t * g.c1x + 3 * mt * t * t * g.c2x + t * t * t * g.tipX;
+    var by = mt * mt * mt * h.y + 3 * mt * mt * t * g.c1y + 3 * mt * t * t * g.c2y + t * t * t * g.tipY;
+    pts.push({ x: bx, y: by });
+  }
+
   // 毛干投射在皮肤上的柔和接触影
-  ctx.strokeStyle = 'rgba(96,52,36,0.18)';
-  ctx.lineWidth = h.width * 0.95;
+  ctx.strokeStyle = 'rgba(96,52,36,0.16)';
+  ctx.lineWidth = h.width * 0.85;
   ctx.lineCap = 'round';
   ctx.beginPath();
   ctx.moveTo(h.x + 2, h.y + 3);
-  ctx.quadraticCurveTo(g.ctrlX + 3.5, g.ctrlY + 4.5, g.tipX + 4, g.tipY + 5);
+  ctx.bezierCurveTo(g.c1x + 3, g.c1y + 4, g.c2x + 3.5, g.c2y + 4.5, g.tipX + 4, g.tipY + 5);
   ctx.stroke();
 
-  // 毛干本体（根粗尖细的平滑渐变）
+  // 根粗尖细的柔软毛干本体（分段平滑收细，彻底告别“硬火柴棍”感！）
   var hGrad = ctx.createLinearGradient(h.x, h.y, g.tipX, g.tipY);
   if (h.p > 0.15) {
-    // 拉出时露出晶莹乳白色的毛囊根部（超解压细节！）
     hGrad.addColorStop(0, '#f3e5d8');
     hGrad.addColorStop(Math.min(0.28, h.p * 0.30), '#8f6b56');
     hGrad.addColorStop(0.45, '#3b251c');
@@ -2464,20 +2513,27 @@ function drawHair(h) {
     hGrad.addColorStop(1, '#241611');
   }
   ctx.strokeStyle = hGrad;
-  ctx.lineWidth = h.width;
   ctx.lineCap = 'round';
-  ctx.beginPath();
-  ctx.moveTo(h.x, h.y);
-  ctx.quadraticCurveTo(g.ctrlX, g.ctrlY, g.tipX, g.tipY);
-  ctx.stroke();
+  for (var seg = 0; seg < steps; seg++) {
+    var frac = (seg + 0.5) / steps;
+    var segW = h.width * lerp(1.0, 0.34, Math.pow(frac, 1.15));
+    ctx.lineWidth = Math.max(0.9, segW);
+    ctx.beginPath();
+    ctx.moveTo(pts[seg].x, pts[seg].y);
+    ctx.lineTo(pts[seg + 1].x, pts[seg + 1].y);
+    ctx.stroke();
+  }
 
-  // 毛干高光丝线
+  // 柔顺高光丝线
   ctx.strokeStyle = 'rgba(255,236,220,0.22)';
-  ctx.lineWidth = Math.max(0.8, h.width * 0.24);
+  ctx.lineWidth = Math.max(0.7, h.width * 0.20);
   ctx.beginPath();
-  ctx.moveTo(h.x - g.nx * h.width * 0.18, h.y - g.ny * h.width * 0.18);
-  ctx.quadraticCurveTo(g.ctrlX - g.nx * h.width * 0.18, g.ctrlY - g.ny * h.width * 0.18,
-    g.tipX - g.nx * h.width * 0.1, g.tipY - g.ny * h.width * 0.1);
+  ctx.moveTo(h.x - g.nx * h.width * 0.16, h.y - g.ny * h.width * 0.16);
+  ctx.bezierCurveTo(
+    g.c1x - g.nx * h.width * 0.16, g.c1y - g.ny * h.width * 0.16,
+    g.c2x - g.nx * h.width * 0.12, g.c2y - g.ny * h.width * 0.12,
+    g.tipX - g.nx * h.width * 0.06, g.tipY - g.ny * h.width * 0.06
+  );
   ctx.stroke();
 
   // 拔出过半时在毛根处画出饱满半透明白根球
