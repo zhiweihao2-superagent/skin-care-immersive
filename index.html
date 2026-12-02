@@ -509,7 +509,11 @@ var S = {
   holding: -1,
   hovered: -1,
   tool: 'tweezer',
-  activeTab: 'clean',   // prep | clean | repair
+  trayScroll: 0,
+  trayTargetScroll: 0,
+  trayDragging: false,
+  trayDragX: 0,
+  trayDragMoved: 0,
   pulseTool: null,      // 提示需要切换的工具名
   pulseT: 0,
   repairBonus: 0,
@@ -547,8 +551,9 @@ var S = {
   },
   // UI 可点击热区
   ui: {
-    tabBtns: [],
+    trayRect: null,
     trayBtns: [],
+    quickSwitch: null,
     hudBack: null,
     hudRestart: null,
     hudMute: null,
@@ -1396,7 +1401,9 @@ function resetLevel(li) {
   S.level = clamp(li || 0, 0, LEVELS.length - 1);
   var L = LEVELS[S.level];
   S.tool = L.tool;
-  S.activeTab = (TOOLS_META[L.tool] && TOOLS_META[L.tool].tab) || 'clean';
+  S.trayScroll = 0;
+  S.trayTargetScroll = 0;
+  scrollTrayToTool(L.tool);
   S.pulseTool = null;
   S.pulseT = 0;
   S.repairBonus = 0;
@@ -1689,36 +1696,20 @@ function onDown(p) {
     return;
   }
 
-  // 底部工具分类页签切换
-  for (var ti = 0; ti < S.ui.tabBtns.length; ti++) {
-    var tb = S.ui.tabBtns[ti];
-    if (hitRect(p, tb)) {
-      S.activeTab = tb.tab;
-      // 切换分类时如果当前工具不在该分类，自动选中该分类第一个可用工具
-      var L = LEVELS[S.level];
-      var inTab = (L.tools || []).filter(function (nm) { return TOOLS_META[nm] && TOOLS_META[nm].tab === tb.tab; });
-      if (inTab.length && inTab.indexOf(S.tool) < 0) {
-        if (S.holding >= 0) release();
-        S.tool = inTab[0];
-        if (S.pulseTool === S.tool) S.pulseTool = null;
-      }
-      S.pointer.down = false;
-      Audio.tap();
-      return;
-    }
+  // 1) 一键智能换工具胶囊（点一下直接切换，彻底告别翻找工具！）
+  if (S.ui.quickSwitch && hitRect(p, S.ui.quickSwitch)) {
+    selectTool(S.ui.quickSwitch.tool);
+    S.pointer.down = false;
+    return;
   }
 
-  // 底部工具托盘
-  for (var k = 0; k < S.ui.trayBtns.length; k++) {
-    var b = S.ui.trayBtns[k];
-    if (hitRect(p, b)) {
-      if (S.holding >= 0) release();
-      S.tool = b.tool;
-      if (S.pulseTool === b.tool) S.pulseTool = null;
-      S.pointer.down = false;
-      Audio.toolSwitch();
-      return;
-    }
+  // 2) 底部单层横向可滑动工具托盘
+  if (S.ui.trayRect && hitRect(p, S.ui.trayRect)) {
+    S.trayDragging = true;
+    S.trayDragX = p.x;
+    S.trayDragMoved = 0;
+    S.pointer.down = false;
+    return;
   }
 
   // 收敛修复道具（收敛精华 / 冰镇滚轮）随时可用，无需锁定未完成患处
@@ -1731,6 +1722,32 @@ function onDown(p) {
   // 始终用“工具尖端”去接触患处：手指握在右下方手柄处，绝不遮挡患处
   var idx = tryGrab(S.tip.x, S.tip.y);
   if (idx >= 0) engageTarget(idx, p);
+}
+
+function getTrayMaxScroll(L) {
+  var n = (L && L.tools) ? L.tools.length : 0;
+  var cardW = 74, gap = 8, pad = 18;
+  var contentW = n * cardW + Math.max(0, n - 1) * gap + pad * 2;
+  return Math.max(0, contentW - W);
+}
+
+function scrollTrayToTool(toolName) {
+  var L = LEVELS[S.level];
+  if (!L || !L.tools) return;
+  var idx = L.tools.indexOf(toolName);
+  if (idx < 0) return;
+  var maxS = getTrayMaxScroll(L);
+  if (maxS <= 0) { S.trayTargetScroll = 0; return; }
+  var cardCenter = 18 + idx * (74 + 8) + 37;
+  S.trayTargetScroll = clamp(cardCenter - W * 0.5, 0, maxS);
+}
+
+function selectTool(toolName) {
+  if (S.holding >= 0) release();
+  S.tool = toolName;
+  if (S.pulseTool === toolName) S.pulseTool = null;
+  scrollTrayToTool(toolName);
+  Audio.toolSwitch();
 }
 
 function applyRepairAt(x, y, strength) {
@@ -1767,6 +1784,16 @@ function applyRepairAt(x, y, strength) {
 function onMove(p) {
   updateTip(p);
   S.pointer.seen = true;
+
+  if (S.trayDragging) {
+    var dtx = p.x - S.trayDragX;
+    S.trayDragX = p.x;
+    S.trayDragMoved += Math.abs(dtx);
+    var maxS = getTrayMaxScroll(LEVELS[S.level]);
+    S.trayTargetScroll = clamp(S.trayTargetScroll - dtx, 0, maxS);
+    S.trayScroll = S.trayTargetScroll;
+    return;
+  }
 
   if (S.phase === 'result') {
     if (S.draggingCompare && S.ui.compareRect) {
@@ -2161,6 +2188,18 @@ function onMove(p) {
 }
 
 function release() {
+  if (S.trayDragging) {
+    S.trayDragging = false;
+    if (S.trayDragMoved < 10) {
+      for (var k = 0; k < S.ui.trayBtns.length; k++) {
+        if (hitRect(S.pointer, S.ui.trayBtns[k])) {
+          selectTool(S.ui.trayBtns[k].tool);
+          break;
+        }
+      }
+    }
+    return;
+  }
   S.pointer.down = false;
   S.draggingCompare = false;
   if (S.wash) { S.wash._lx = S.wash._ly = undefined; S.wash.fast = false; }
@@ -3704,99 +3743,104 @@ function drawHUD() {
 function drawTray() {
   var L = LEVELS[S.level];
   S.ui.trayBtns = [];
-  S.ui.tabBtns = [];
+  S.ui.trayRect = null;
+  S.ui.quickSwitch = null;
   if (S.phase !== 'play' || !L.tools || L.tools.length < 2) return;
 
-  // 1. 过滤当前关卡拥有的分类页签（避免空页签，保持极简干净）
-  var availTabs = TOOL_TABS.filter(function (tb) {
-    return L.tools.some(function (t) { return TOOLS_META[t] && TOOLS_META[t].tab === tb.id; });
-  });
-  if (!availTabs.some(function (tb) { return tb.id === S.activeTab; })) {
-    S.activeTab = availTabs[0].id;
+  // 平滑滚动插值（如果正在提示某个工具，自动把它平滑滚到视野中央！）
+  if (S.pulseTool && S.pulseT > 0 && !S.trayDragging) {
+    scrollTrayToTool(S.pulseTool);
   }
+  S.trayScroll += (S.trayTargetScroll - S.trayScroll) * 0.18;
 
-  // 底部磨砂收纳面板底托（视觉整合，不零散漂浮）
-  var panelY = H - 126;
-  ctx.save();
-  var bgG = ctx.createLinearGradient(0, panelY - 12, 0, H);
-  bgG.addColorStop(0, 'rgba(26,16,12,0)');
-  bgG.addColorStop(0.25, 'rgba(26,16,12,0.58)');
-  bgG.addColorStop(1, 'rgba(20,12,9,0.82)');
-  ctx.fillStyle = bgG;
-  ctx.fillRect(0, panelY - 12, W, H - panelY + 12);
-
-  // 2. 顶部 3 分类胶囊页签（① 准备软化 | ② 精细清理 | ③ 收敛修复）
-  var tn = availTabs.length;
-  var tGap = 8, tW = (W - 36 - tGap * (tn - 1)) / tn, tH = 28, tY = panelY + 4;
-  var pulseTab = (S.pulseTool && S.pulseT > 0 && TOOLS_META[S.pulseTool]) ? TOOLS_META[S.pulseTool].tab : null;
-
-  for (var ti = 0; ti < tn; ti++) {
-    var tb = availTabs[ti];
-    var tx = 18 + ti * (tW + tGap);
-    var tOn = S.activeTab === tb.id;
-    var tPulse = pulseTab === tb.id && !tOn;
-    S.ui.tabBtns.push({ x: tx, y: tY, w: tW, h: tH, tab: tb.id });
-
-    ctx.fillStyle = tOn ? 'rgba(255,244,228,0.22)' : 'rgba(255,244,234,0.06)';
-    roundRect(ctx, tx, tY, tW, tH, 14); ctx.fill();
-    ctx.strokeStyle = tPulse
-      ? 'rgba(142,240,196,0.92)'
-      : (tOn ? 'rgba(255,232,202,0.55)' : 'rgba(255,240,228,0.12)');
-    ctx.lineWidth = tPulse ? 1.6 : 1;
-    roundRect(ctx, tx, tY, tW, tH, 14); ctx.stroke();
-
+  // 1) 一键直达「智能换工具浮窗」：只要当前有推荐工具（拿错工具 / 进入下一步骤），就在托盘正上方弹出一键切换按钮！
+  var qTool = (S.pulseTool && S.pulseT > 0 && S.pulseTool !== S.tool) ? S.pulseTool : null;
+  if (!qTool && S.hovered >= 0 && S.hairs[S.hovered] && !S.hairs[S.hovered].done) {
+    var hovNeed = toolFor(S.hairs[S.hovered]);
+    if (!isToolValidFor(S.tool, S.hairs[S.hovered])) qTool = hovNeed;
+  }
+  if (qTool && TOOLS_META[qTool]) {
+    var qLabel = '✨ 一键切换：' + TOOLS_META[qTool].name + '（' + TOOLS_META[qTool].sub + '）';
+    ctx.save();
+    ctx.font = '600 12px "PingFang SC","Microsoft YaHei",sans-serif';
+    var qw = Math.min(W - 44, ctx.measureText(qLabel).width + 32);
+    var qh = 32, qx = (W - qw) * 0.5, qy = H - 128;
+    S.ui.quickSwitch = { x: qx, y: qy, w: qw, h: qh, tool: qTool };
+    ctx.shadowColor = 'rgba(126,236,192,0.45)';
+    ctx.shadowBlur = 14;
+    var qg = ctx.createLinearGradient(qx, qy, qx + qw, qy + qh);
+    qg.addColorStop(0, '#c8fae4');
+    qg.addColorStop(1, '#92e8c6');
+    ctx.fillStyle = qg;
+    roundRect(ctx, qx, qy, qw, qh, 16); ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = '#1b3d30';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillStyle = tOn ? '#fff6e8' : 'rgba(255,238,224,0.68)';
-    ctx.font = (tOn ? '600 ' : '500 ') + '11px "PingFang SC","Microsoft YaHei",sans-serif';
-    ctx.fillText(tb.label, tx + tW * 0.5, tY + tH * 0.5 + 0.5);
-
-    // 如果需要切换的工具在另一个页签里，亮起柔和薄荷小圆点提示
-    if (tPulse) {
-      ctx.fillStyle = '#8ef0c4';
-      ctx.beginPath(); ctx.arc(tx + tW - 10, tY + 9, 3.5, 0, Math.PI * 2); ctx.fill();
-    }
+    ctx.fillText(qLabel, W * 0.5, qy + qh * 0.5 + 0.5);
+    ctx.restore();
   }
 
-  // 3. 当前分类下的道具卡片（永远只有 2~5 张宽松卡片，绝不拥挤！）
-  var visibleTools = L.tools.filter(function (t) { return TOOLS_META[t] && TOOLS_META[t].tab === S.activeTab; });
-  var n = visibleTools.length;
-  var gap = n >= 5 ? 6 : 10;
-  var bh = 62;
-  var bw = Math.min(148, (W - 36 - gap * (n - 1)) / n);
-  var totalW = bw * n + gap * (n - 1);
-  var startX = (W - totalW) * 0.5;
-  var y = tY + tH + 10;
+  // 2) 底部单层横向可滑动工具托盘（无隐藏页签，一眼全览！）
+  var n = L.tools.length;
+  var cardW = 74, gap = 8, bh = 64, pad = 18;
+  var y = H - 86;
+  var contentW = n * cardW + (n - 1) * gap + pad * 2;
+  var maxS = Math.max(0, contentW - W);
+  var baseStartX = maxS > 0 ? (pad - S.trayScroll) : (W - (n * cardW + (n - 1) * gap)) * 0.5;
+  S.ui.trayRect = { x: 0, y: y - 10, w: W, h: bh + 22 };
+
+  ctx.save();
+  var bgG = ctx.createLinearGradient(0, y - 18, 0, H);
+  bgG.addColorStop(0, 'rgba(24,15,11,0)');
+  bgG.addColorStop(0.35, 'rgba(24,15,11,0.62)');
+  bgG.addColorStop(1, 'rgba(18,11,8,0.86)');
+  ctx.fillStyle = bgG;
+  ctx.fillRect(0, y - 18, W, H - y + 18);
+
+  // 裁剪托盘区域并绘制全部工具卡片
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, y - 10, W, bh + 18);
+  ctx.clip();
 
   for (var i = 0; i < n; i++) {
-    var tool = visibleTools[i];
-    var x = startX + i * (bw + gap);
+    var tool = L.tools[i];
+    var x = baseStartX + i * (cardW + gap);
+    if (x + cardW < -10 || x > W + 10) continue;
+
     var on = S.tool === tool;
     var pulsing = S.pulseTool === tool && S.pulseT > 0;
-    var dy = on ? -3 : 0;
-    S.ui.trayBtns.push({ x: x, y: y + dy, w: bw, h: bh, tool: tool });
+    var dy = on ? -4 : 0;
+    S.ui.trayBtns.push({ x: x, y: y + dy, w: cardW, h: bh, tool: tool });
 
     ctx.save();
     if (on) {
-      ctx.shadowColor = 'rgba(255,222,175,0.48)';
+      ctx.shadowColor = 'rgba(255,222,175,0.52)';
       ctx.shadowBlur = 14;
     } else if (pulsing) {
-      ctx.shadowColor = 'rgba(130,235,190,0.75)';
+      ctx.shadowColor = 'rgba(130,235,190,0.80)';
       ctx.shadowBlur = 14 + Math.sin(S.t * 10) * 6;
     }
 
-    ctx.fillStyle = on ? 'rgba(255,244,228,0.96)' : 'rgba(42,26,20,0.68)';
-    roundRect(ctx, x, y + dy, bw, bh, 16); ctx.fill();
+    ctx.fillStyle = on ? 'rgba(255,244,228,0.96)' : 'rgba(42,26,20,0.72)';
+    roundRect(ctx, x, y + dy, cardW, bh, 16); ctx.fill();
     ctx.shadowBlur = 0;
 
     ctx.strokeStyle = pulsing
-      ? 'rgba(142,240,196,0.95)'
-      : (on ? 'rgba(255,255,255,0.9)' : 'rgba(255,240,228,0.18)');
-    ctx.lineWidth = pulsing ? 2 : 1;
-    roundRect(ctx, x, y + dy, bw, bh, 16); ctx.stroke();
+      ? 'rgba(142,240,196,0.98)'
+      : (on ? 'rgba(255,255,255,0.92)' : 'rgba(255,240,228,0.18)');
+    ctx.lineWidth = pulsing ? 2.2 : 1;
+    roundRect(ctx, x, y + dy, cardW, bh, 16); ctx.stroke();
 
-    // 极简统一线性工具图标
-    var ix = x + bw * 0.5, iy = y + dy + 18;
+    // 顶部极细分类色点（暖橙=准备 / 琥珀=清理 / 薄荷=修复，一眼区分不占空间）
+    var meta = TOOLS_META[tool];
+    var dotColor = meta.tab === 'prep' ? '#f5b878' : (meta.tab === 'repair' ? '#7ce6c4' : '#e8d4b8');
+    ctx.fillStyle = dotColor;
+    ctx.beginPath(); ctx.arc(x + cardW - 10, y + dy + 10, 2.8, 0, Math.PI * 2); ctx.fill();
+
+    // 工具线性图标
+    var ix = x + cardW * 0.5, iy = y + dy + 19;
     ctx.strokeStyle = on ? '#42261b' : '#fff4e8';
     ctx.fillStyle = on ? '#42261b' : '#fff4e8';
     ctx.lineCap = 'round';
@@ -3840,16 +3884,27 @@ function drawTray() {
       ctx.beginPath(); ctx.moveTo(ix - 3, iy + 6); ctx.lineTo(ix + 6, iy - 5); ctx.stroke();
     }
 
-    var meta = TOOLS_META[tool];
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = on ? '#3a2117' : '#fff6ec';
-    ctx.font = '600 ' + (n >= 5 ? '11px' : '12px') + ' "PingFang SC","Microsoft YaHei",sans-serif';
-    ctx.fillText(meta.name, x + bw * 0.5, y + dy + 39);
-    ctx.fillStyle = on ? 'rgba(58,33,23,0.68)' : 'rgba(255,244,234,0.64)';
+    ctx.font = '600 11.5px "PingFang SC","Microsoft YaHei",sans-serif';
+    ctx.fillText(meta.name, x + cardW * 0.5, y + dy + 40);
+    ctx.fillStyle = on ? 'rgba(58,33,23,0.68)' : 'rgba(255,244,234,0.62)';
     ctx.font = '9.5px "PingFang SC","Microsoft YaHei",sans-serif';
-    ctx.fillText(meta.sub, x + bw * 0.5, y + dy + 53);
+    ctx.fillText(meta.sub, x + cardW * 0.5, y + dy + 54);
     ctx.restore();
+  }
+  ctx.restore();
+
+  // 如果道具多于一屏，底部画极细的进度滑轨提示“可左右滑动”
+  if (maxS > 0) {
+    var trackW = 86, trackX = (W - trackW) * 0.5, trackY = H - 14;
+    ctx.fillStyle = 'rgba(255,240,228,0.18)';
+    roundRect(ctx, trackX, trackY, trackW, 3.5, 2); ctx.fill();
+    var thumbW = Math.max(22, trackW * (W / contentW));
+    var thumbX = trackX + (trackW - thumbW) * (S.trayScroll / maxS);
+    ctx.fillStyle = 'rgba(255,236,214,0.65)';
+    roundRect(ctx, thumbX, trackY, thumbW, 3.5, 2); ctx.fill();
   }
   ctx.restore();
 }
@@ -4486,7 +4541,7 @@ fit();
       if (isFinite(lv) && lv >= 0 && lv < LEVELS.length) startLevel(lv);
     }
   } catch (e) {}
-  window.__skinCare = { startLevel: startLevel, startWash: startWash, finishToResult: finishToResult, state: S };
+  window.__skinCare = { startLevel: startLevel, startWash: startWash, finishToResult: finishToResult, goTitle: function () { S.phase = 'title'; }, state: S };
 })();
 
 requestAnimationFrame(loop);
