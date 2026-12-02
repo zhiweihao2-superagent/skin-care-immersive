@@ -1106,12 +1106,13 @@ function completeTarget(idx) {
 }
 
 /* ---------------------------------------------------------------- 指针交互 */
+var FORCE_TOUCH = /[?&]touch=1/.test(location.search || '');
 function toLogical(e) {
   var r = cv.getBoundingClientRect();
   return {
     x: (e.clientX - r.left) / r.width * W,
     y: (e.clientY - r.top) / r.height * H,
-    type: e.pointerType || 'mouse'
+    type: FORCE_TOUCH ? 'touch' : (e.pointerType || 'mouse')
   };
 }
 
