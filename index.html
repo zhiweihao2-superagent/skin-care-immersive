@@ -248,6 +248,13 @@ var Audio = (function () {
       playTone(880, 1180, 0.055, 0.035, 'sine');
       vibrate(6);
     },
+    pierce: function () {
+      // 刺破薄薄表皮瞬间的微脆释放感（"啵嘶"一小声）
+      playNoise(0.04, 4200, 2.2, 0.20, 'highpass');
+      playTone(620, 240, 0.065, 0.10, 'triangle');
+      playTone(1350, 880, 0.04, 0.05, 'sine', 0.015);
+      vibrate([12, 16]);
+    },
     wince: function () {
       // 用错工具或过猛的轻微钝感
       playTone(190, 120, 0.12, 0.09, 'triangle');
@@ -934,7 +941,14 @@ function hairGeom(h) {
   var rad = h.ang * Math.PI / 180;
   var gx = Math.cos(rad), gy = Math.sin(rad);
   var nx = -gy, ny = gx;
-  var exposed = h.len + (h.hidden || 90) * h.p;
+  var exposed;
+  if (h.type === 'underhair') {
+    // 刚刺破皮肤时只探出很小一截毛尖头（~8.5px），用镊子慢慢往外夹才越拉越长
+    var ext = clamp((h.p - 0.40) / 0.60, 0, 1);
+    exposed = 8.5 + (h.hidden || 105) * ext;
+  } else {
+    exposed = h.len + (h.hidden || 90) * h.p;
+  }
   var tug = h.tug || 0;
   var shake = h.shake ? Math.sin(S.t * 58) * h.shake * 4.5 : 0;
   var tipX = h.x + gx * exposed + nx * (tug + shake);
@@ -1387,15 +1401,18 @@ function onMove(p) {
       }
       if (h.open >= 1) {
         h.open = 1; h.p = 0.40;
+        h.red = Math.min(1, h.red + 0.45);
         h.held = false;
         S.holding = -1;
         S.pointer.down = false;
+        S.shakeAmt = 2.6;
         S.pulseTool = 'tweezer';
-        S.pulseT = 2.6;
-        Audio.pluck();
-        spawnSparkles(h.x, h.y, 5);
-        spawnFloat(h.x, h.y - 26, '挑出来啦！换镊子', '#e8fff5');
-        setBfReaction('calm', '毛尖露出来啦，换镊子顺着拔掉吧！', 2.6);
+        S.pulseT = 2.8;
+        Audio.pierce();
+        triggerSkinPop(h.x, h.y, 18, 0.75);
+        spawnParticles(h.x, h.y, 5, 'rgba(255,244,236,0.88)', 45);
+        spawnFloat(h.x, h.y - 24, '刺破表皮！露出毛尖', '#ffeede');
+        setBfReaction('calm', '刺破啦，冒出一点点毛尖头，换镊子慢慢夹出来～', 2.8);
       }
     }
     return;
@@ -2236,8 +2253,15 @@ function drawUnderhair(h) {
 
   ctx.restore();
 
-  // 挑开后叠加绘制被拉出来的真实毛干 + 乳白毛囊根
-  if (h.open >= 1) {
+  // 刺破后在皮肤上留出极小的微创破口，只探出一小截毛尖头
+  if (h.open >= 1 && !h.done) {
+    ctx.save();
+    ctx.fillStyle = 'rgba(135,62,48,0.62)';
+    ctx.beginPath(); ctx.ellipse(h.x, h.y, 4.2, 2.6, Math.atan2(h.gy, h.gx), 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = 'rgba(255,242,232,0.45)';
+    ctx.lineWidth = 0.9;
+    ctx.stroke();
+    ctx.restore();
     drawHair(h);
   }
 }
