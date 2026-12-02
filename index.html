@@ -353,8 +353,9 @@ var LEVELS = [
     areaTag: '眉骨特写',
     verb: '清理',
     tool: 'tweezer',
-    tools: ['tweezer', 'serum', 'roller'],
-    introLine: '眉边长了几根杂毛，先练练手，拔完可以用冰滚轮舒缓～',
+    tools: ['tweezer'],
+    newTools: ['tweezer'],
+    introLine: '先认识【精细镊】：按住手柄夹住杂毛，顺毛流慢拉拔出～',
     hint: '按住镊子手柄，夹住杂毛顺虚线方向慢慢拉出',
     force: { low: 18, high: 230 },
     targets: [
@@ -370,15 +371,16 @@ var LEVELS = [
     areaTag: '鼻梁特写',
     verb: '清理',
     tool: 'strip',
-    tools: ['steam', 'cotton', 'strip', 'ring', 'tweezer', 'serum', 'roller'],
-    introLine: '鼻梁有一大片黑头可以用鼻贴撕拉，大黑头栓先热喷再拔塞！',
-    hint: '先热喷软化 → 鼻贴撕除黑头群 / 镊子拔大塞 → 精华缩毛孔',
+    tools: ['strip', 'steam', 'tweezer'],
+    newTools: ['strip', 'steam'],
+    introLine: '新工具【鼻贴】整片撕黑头群，【热喷雾】蒸软大黑头栓再用镊子拔！',
+    hint: '鼻贴：按住撕拉黑头群；大黑头栓：先热喷软化 → 精细镊拔出',
     need: 75,
     force: { low: 18, high: 220 },
     targets: [
       { type: 'pore_cluster', id: 'pc1', x: 195, y: 394, ang: -90, size: 42, grade: '鼻梁黑头群', need: 88 },
-      { type: 'blackhead', id: 'b3', x: 146, y: 522, ang: -82, size: 11.5, fused: 1, soft: 0, need: 75, grade: '顽固黑头', force: { low: 18, high: 190 } },
-      { type: 'giant_blackhead', id: 'g1', x: 258, y: 564, ang: -86, size: 13.5, soft: 0, need: 92, grade: '陈年黑头栓', force: { low: 16, high: 190 } }
+      { type: 'giant_blackhead', id: 'g0', x: 146, y: 526, ang: -82, size: 11.8, soft: 0, need: 82, grade: '大号黑头栓', force: { low: 18, high: 195 } },
+      { type: 'giant_blackhead', id: 'g1', x: 256, y: 564, ang: -86, size: 13.8, soft: 0, need: 92, grade: '陈年黑头栓', force: { low: 16, high: 190 } }
     ]
   },
   {
@@ -388,9 +390,10 @@ var LEVELS = [
     areaTag: '下巴特写',
     verb: '护理',
     tool: 'ring',
-    tools: ['cotton', 'ring', 'serum', 'roller'],
-    introLine: '白头大痘挤爆擦净再挤痘根，挤完记得滴收敛精华缩毛孔哦～',
-    hint: '成熟大痘：粉刺环挤爆 → 棉签擦净 → 挤痘根 → 精华收敛',
+    tools: ['ring', 'cotton'],
+    newTools: ['ring', 'cotton'],
+    introLine: '新工具【粉刺环】按压挤爆成熟痘，【棉签】擦净爆浆并舒缓红痘！',
+    hint: '成熟大痘：粉刺环挤爆 → 棉签擦净 → 粉刺环挤出痘根；红痘：棉签舒缓',
     need: 85,
     force: { low: 14, high: 195 },
     targets: [
@@ -401,33 +404,15 @@ var LEVELS = [
   },
   {
     id: 4,
-    name: '眼周精护',
-    area: 'eye',
-    areaTag: '眼下特写',
-    verb: '护理',
-    tool: 'pick',
-    tools: ['steam', 'cotton', 'pick', 'ring', 'tweezer', 'roller'],
-    introLine: '眼下长了脂肪粒，还有干起皮，用热喷雾或棉签润软再撕～',
-    hint: '脂肪粒：挑针刺破 → 粉刺环弹珠；起皮：热喷/棉签润软 → 镊子撕净',
-    need: 78,
-    force: { low: 14, high: 200 },
-    targets: [
-      { type: 'milia', id: 'm1', x: 126, y: 410, size: 8.8, open: 0, grade: '眼周脂肪粒' },
-      { type: 'milia', id: 'm2', x: 254, y: 438, size: 8.2, open: 0, grade: '眼周脂肪粒' },
-      { type: 'dryskin', id: 'd1', x: 162, y: 548, ang: -65, size: 22, soft: 0, need: 82, grade: '干裂起皮' },
-      { type: 'dryskin', id: 'd2', x: 268, y: 586, ang: -110, size: 20, soft: 0, need: 80, grade: '干裂起皮' }
-    ]
-  },
-  {
-    id: 5,
     name: '鼻翼卷毛',
     area: 'wing',
     areaTag: '鼻翼特写',
     verb: '清理',
     tool: 'pick',
-    tools: ['steam', 'pick', 'tweezer', 'serum', 'roller'],
-    introLine: '皮下蜷着三根不同卷曲的倒生毛，刺破表皮再慢慢夹出来～',
-    hint: '挑针刺破只探出小毛尖，再换镊子沿轨迹慢慢抽出',
+    tools: ['pick', 'tweezer'],
+    newTools: ['pick'],
+    introLine: '新工具【极细挑针】轻刺表皮露出小毛尖，再换【精细镊】慢慢抽出！',
+    hint: '极细挑针刺破表皮只探出小毛尖 → 精细镊沿卷曲轨迹抽出',
     need: 98,
     force: { low: 14, high: 195 },
     targets: [
@@ -437,23 +422,42 @@ var LEVELS = [
     ]
   },
   {
-    id: 6,
-    name: '嘴角综合',
+    id: 5,
+    name: '嘴角清油',
     area: 'mouth',
     areaTag: '嘴角特写',
     verb: '清理',
     tool: 'scrubber',
-    tools: ['steam', 'cotton', 'scrubber', 'tweezer', 'ring', 'serum'],
-    introLine: '嘴角有一片油脂白头带，用铲皮机微震滑过超解压！',
-    hint: '铲皮机清表层油脂带；热喷软化起皮后撕净；顺势拔胡茬',
+    tools: ['scrubber', 'steam', 'tweezer'],
+    newTools: ['scrubber'],
+    introLine: '新工具【铲皮机】微震滑过清走表层油脂带，干皮先热喷再撕净！',
+    hint: '铲皮机贴皮滑过清油脂带；干裂起皮：热喷软化 → 精细镊撕净',
     alignMin: 0.68,
     need: 85,
     force: { low: 15, high: 210 },
     targets: [
       { type: 'sebum_patch', id: 'sp1', x: 186, y: 396, ang: 0, size: 42, grade: '表层油脂白头带', need: 90 },
-      { type: 'dryskin', id: 'd1', x: 126, y: 504, ang: -55, size: 22, soft: 0, need: 80, grade: '嘴角起皮' },
-      { type: 'hair', id: 'h1', x: 256, y: 502, ang: -102, len: 32, hidden: 94, need: 94, width: 5.4, grade: '粗胡茬', bend: -0.05 },
-      { type: 'hair', id: 'h2', x: 204, y: 586, ang: -76, len: 26, hidden: 102, need: 102, width: 4.4, grade: '短胡茬', bend: 0.04 }
+      { type: 'dryskin', id: 'd1', x: 132, y: 512, ang: -55, size: 22, soft: 0, need: 80, grade: '嘴角起皮' },
+      { type: 'dryskin', id: 'd2', x: 254, y: 556, ang: -110, size: 20, soft: 0, need: 80, grade: '嘴角起皮' }
+    ]
+  },
+  {
+    id: 6,
+    name: '眼周修护',
+    area: 'eye',
+    areaTag: '眼下特写',
+    verb: '护理',
+    tool: 'pick',
+    tools: ['pick', 'ring', 'serum', 'roller'],
+    newTools: ['serum', 'roller'],
+    introLine: '挑针配粉刺环清脂肪粒与黑头，再用新工具【精华】缩孔【冰滚轮】退红！',
+    hint: '脂肪粒：挑针开孔 → 粉刺环弹珠；清完用收敛精华缩孔、冰滚轮退红',
+    need: 78,
+    force: { low: 14, high: 200 },
+    targets: [
+      { type: 'milia', id: 'm1', x: 126, y: 410, size: 8.8, open: 0, grade: '眼周脂肪粒' },
+      { type: 'milia', id: 'm2', x: 254, y: 438, size: 8.2, open: 0, grade: '眼周脂肪粒' },
+      { type: 'blackhead', id: 'b1', x: 196, y: 546, ang: -85, size: 11.2, fused: 0, soft: 1, need: 72, grade: '眼周黑头', force: { low: 16, high: 200 } }
     ]
   },
   {
@@ -463,9 +467,9 @@ var LEVELS = [
     areaTag: '耳廓特写',
     verb: '清理',
     tool: 'steam',
-    tools: ['steam', 'cotton', 'ring', 'pick', 'tweezer', 'serum', 'roller'],
-    introLine: '耳后藏了陈年黑头栓、大痘和卷曲毛，先热喷再一步步精护！',
-    hint: '热喷软化 → 拔塞/爆痘/挑毛 → 精华收敛深毛孔',
+    tools: ['steam', 'cotton', 'ring', 'pick', 'tweezer', 'serum'],
+    introLine: '所有工具都学会啦！耳后综合挑战：热喷、爆痘、挑毛、缩孔全用上！',
+    hint: '按需切换已学工具，也可点击上方「一键切换」快捷换工具',
     need: 80,
     force: { low: 15, high: 205 },
     targets: [
@@ -483,8 +487,8 @@ var LEVELS = [
     verb: '清理',
     tool: 'steam',
     tools: ['steam', 'cotton', 'strip', 'scrubber', 'pick', 'ring', 'tweezer', 'serum', 'roller'],
-    introLine: '明天要约会啦！全套 SPA 道具配齐，从软化到收敛一步到位！',
-    hint: '按底部分类切换工具：准备软化 → 精细清理 → 收敛修复',
+    introLine: '终极约会全套 SPA！9 件工具全解锁，左右滑托盘或点一键切换轻松搞定！',
+    hint: '左右滑动工具栏或点「一键切换」，清完用精华+冰滚轮收尾',
     checklist: true,
     need: 80,
     force: { low: 15, high: 205 },
@@ -3838,6 +3842,17 @@ function drawTray() {
     var dotColor = meta.tab === 'prep' ? '#f5b878' : (meta.tab === 'repair' ? '#7ce6c4' : '#e8d4b8');
     ctx.fillStyle = dotColor;
     ctx.beginPath(); ctx.arc(x + cardW - 10, y + dy + 10, 2.8, 0, Math.PI * 2); ctx.fill();
+
+    // 本关新解锁工具角标「新」
+    if (L.newTools && L.newTools.indexOf(tool) >= 0) {
+      ctx.fillStyle = '#f2a858';
+      roundRect(ctx, x + 5, y + dy + 5, 17, 13, 6); ctx.fill();
+      ctx.fillStyle = '#2c170e';
+      ctx.font = '700 8.5px "PingFang SC","Microsoft YaHei",sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('新', x + 13.5, y + dy + 12);
+    }
 
     // 工具线性图标
     var ix = x + cardW * 0.5, iy = y + dy + 19;
