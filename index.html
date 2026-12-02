@@ -271,6 +271,41 @@ var Audio = (function () {
       var vol = 0.07 + clamp(speedNorm, 0, 1) * 0.13;
       playNoise(0.11, 1300 + speedNorm * 900, 1.1, vol, 'bandpass');
     },
+    steam: function () {
+      var now = performance.now();
+      if (now - lastFoamT < 90) return;
+      lastFoamT = now;
+      playNoise(0.16, 2100, 0.7, 0.11, 'bandpass');
+    },
+    drop: function () {
+      var now = performance.now();
+      if (now - lastPullT < 130) return;
+      lastPullT = now;
+      playTone(620, 1280, 0.08, 0.08, 'sine');
+      playTone(1280, 880, 0.07, 0.04, 'sine', 0.04);
+      vibrate(6);
+    },
+    roll: function () {
+      var now = performance.now();
+      if (now - lastFoamT < 95) return;
+      lastFoamT = now;
+      playNoise(0.10, 680, 1.5, 0.08, 'lowpass');
+      playTone(460, 520, 0.08, 0.025, 'sine');
+    },
+    peel: function (prog) {
+      var now = performance.now();
+      if (now - lastPullT < 85) return;
+      lastPullT = now;
+      playNoise(0.08, 2400 + prog * 1400, 1.8, 0.13, 'bandpass');
+      vibrate(5);
+    },
+    scrub: function () {
+      var now = performance.now();
+      if (now - lastFoamT < 85) return;
+      lastFoamT = now;
+      playTone(1650, 1720, 0.08, 0.022, 'sine');
+      playNoise(0.08, 3200, 2.0, 0.08, 'bandpass');
+    },
     patDry: function () {
       // 拍干收尾：清透治愈和弦
       var notes = [523.25, 659.25, 783.99, 987.77];
@@ -293,11 +328,22 @@ var Audio = (function () {
    2. 关卡配置（6 关，每关拥有专属人脸部位解剖光影 + 护理情绪台词）
    ========================================================================== */
 var TOOLS_META = {
-  tweezer: { name: '精细镊', sub: '顺向拔毛' },
-  ring:    { name: '粉刺环', sub: '轻压挤出' },
-  cotton:  { name: '温润棉签', sub: '软化舒缓' },
-  pick:    { name: '极细挑针', sub: '挑开皮下' }
+  steam:    { name: '温热喷雾', sub: '蒸开软化', tab: 'prep' },
+  cotton:   { name: '温润棉签', sub: '擦净舒缓', tab: 'prep' },
+  tweezer:  { name: '精细镊',   sub: '拔毛撕皮', tab: 'clean' },
+  ring:     { name: '粉刺环',   sub: '挤痘黑头', tab: 'clean' },
+  pick:     { name: '极细挑针', sub: '刺破表皮', tab: 'clean' },
+  strip:    { name: '撕拉鼻贴', sub: '整片拔除', tab: 'clean' },
+  scrubber: { name: '铲皮机',   sub: '微震清油', tab: 'clean' },
+  serum:    { name: '收敛精华', sub: '滴管缩孔', tab: 'repair' },
+  roller:   { name: '冰镇滚轮', sub: '冰敷退红', tab: 'repair' }
 };
+
+var TOOL_TABS = [
+  { id: 'prep',   label: '① 准备软化' },
+  { id: 'clean',  label: '② 精细清理' },
+  { id: 'repair', label: '③ 收敛修复' }
+];
 
 var LEVELS = [
   {
@@ -307,8 +353,8 @@ var LEVELS = [
     areaTag: '眉骨特写',
     verb: '清理',
     tool: 'tweezer',
-    tools: ['tweezer'],
-    introLine: '眉边长了几根杂毛，先练练手，顺着长势轻轻拔～',
+    tools: ['tweezer', 'serum', 'roller'],
+    introLine: '眉边长了几根杂毛，先练练手，拔完可以用冰滚轮舒缓～',
     hint: '按住镊子手柄，夹住杂毛顺虚线方向慢慢拉出',
     force: { low: 18, high: 230 },
     targets: [
@@ -323,17 +369,16 @@ var LEVELS = [
     area: 'nose',
     areaTag: '鼻梁特写',
     verb: '清理',
-    tool: 'ring',
-    tools: ['ring', 'cotton', 'tweezer'],
-    introLine: '鼻尖有浅黑头、顽固黑头，还有一颗陈年大黑头栓！',
-    hint: '浅黑头直接挤；硬黑头先棉签敷软，巨型黑头敷软后用镊子拔塞',
+    tool: 'strip',
+    tools: ['steam', 'cotton', 'strip', 'ring', 'tweezer', 'serum', 'roller'],
+    introLine: '鼻梁有一大片黑头可以用鼻贴撕拉，大黑头栓先热喷再拔塞！',
+    hint: '先热喷软化 → 鼻贴撕除黑头群 / 镊子拔大塞 → 精华缩毛孔',
     need: 75,
     force: { low: 18, high: 220 },
     targets: [
-      { type: 'blackhead', id: 'b1', x: 126, y: 392, ang: -74, size: 8.5, grade: '浅黑头' },
-      { type: 'blackhead', id: 'b2', x: 248, y: 432, ang: -102, size: 7.5, grade: '浅黑头' },
-      { type: 'blackhead', id: 'b3', x: 158, y: 526, ang: -82, size: 11.5, fused: 1, soft: 0, need: 75, grade: '顽固黑头', force: { low: 18, high: 190 } },
-      { type: 'giant_blackhead', id: 'g1', x: 264, y: 582, ang: -86, size: 13.5, soft: 0, need: 92, grade: '陈年黑头栓', force: { low: 16, high: 190 } }
+      { type: 'pore_cluster', id: 'pc1', x: 195, y: 394, ang: -90, size: 42, grade: '鼻梁黑头群', need: 88 },
+      { type: 'blackhead', id: 'b3', x: 146, y: 522, ang: -82, size: 11.5, fused: 1, soft: 0, need: 75, grade: '顽固黑头', force: { low: 18, high: 190 } },
+      { type: 'giant_blackhead', id: 'g1', x: 258, y: 564, ang: -86, size: 13.5, soft: 0, need: 92, grade: '陈年黑头栓', force: { low: 16, high: 190 } }
     ]
   },
   {
@@ -343,15 +388,15 @@ var LEVELS = [
     areaTag: '下巴特写',
     verb: '护理',
     tool: 'ring',
-    tools: ['ring', 'cotton'],
-    introLine: '白头大痘熟透了，挤爆擦净再挤痘根；红痘轻敷就好～',
-    hint: '成熟大痘：粉刺环挤爆 → 棉签擦净 → 粉刺环挤痘根',
+    tools: ['cotton', 'ring', 'serum', 'roller'],
+    introLine: '白头大痘挤爆擦净再挤痘根，挤完记得滴收敛精华缩毛孔哦～',
+    hint: '成熟大痘：粉刺环挤爆 → 棉签擦净 → 挤痘根 → 精华收敛',
     need: 85,
     force: { low: 14, high: 195 },
     targets: [
       { type: 'pimple', id: 'p1', state: 'mature', x: 132, y: 426, size: 14.5, grade: '成熟爆浆痘' },
       { type: 'pimple', id: 'p2', state: 'inflamed', x: 262, y: 502, size: 13, grade: '泛红敏感痘' },
-      { type: 'pimple', id: 'p3', state: 'mature', x: 184, y: 590, size: 13.5, grade: '成熟爆浆痘' }
+      { type: 'pimple', id: 'p3', state: 'mature', x: 184, y: 586, size: 13.5, grade: '成熟爆浆痘' }
     ]
   },
   {
@@ -361,16 +406,16 @@ var LEVELS = [
     areaTag: '眼下特写',
     verb: '护理',
     tool: 'pick',
-    tools: ['pick', 'ring', 'cotton', 'tweezer'],
-    introLine: '眼下长了脂肪粒，旁边还有干起皮，先润软再撕哦～',
-    hint: '脂肪粒：挑针刺破 → 粉刺环弹珠；起皮：棉签润软 → 镊子撕净',
+    tools: ['steam', 'cotton', 'pick', 'ring', 'tweezer', 'roller'],
+    introLine: '眼下长了脂肪粒，还有干起皮，用热喷雾或棉签润软再撕～',
+    hint: '脂肪粒：挑针刺破 → 粉刺环弹珠；起皮：热喷/棉签润软 → 镊子撕净',
     need: 78,
     force: { low: 14, high: 200 },
     targets: [
       { type: 'milia', id: 'm1', x: 126, y: 410, size: 8.8, open: 0, grade: '眼周脂肪粒' },
       { type: 'milia', id: 'm2', x: 254, y: 438, size: 8.2, open: 0, grade: '眼周脂肪粒' },
-      { type: 'dryskin', id: 'd1', x: 162, y: 552, ang: -65, size: 22, soft: 0, need: 82, grade: '干裂起皮' },
-      { type: 'dryskin', id: 'd2', x: 268, y: 590, ang: -110, size: 20, soft: 0, need: 80, grade: '干裂起皮' }
+      { type: 'dryskin', id: 'd1', x: 162, y: 548, ang: -65, size: 22, soft: 0, need: 82, grade: '干裂起皮' },
+      { type: 'dryskin', id: 'd2', x: 268, y: 586, ang: -110, size: 20, soft: 0, need: 80, grade: '干裂起皮' }
     ]
   },
   {
@@ -380,7 +425,7 @@ var LEVELS = [
     areaTag: '鼻翼特写',
     verb: '清理',
     tool: 'pick',
-    tools: ['pick', 'tweezer'],
+    tools: ['steam', 'pick', 'tweezer', 'serum', 'roller'],
     introLine: '皮下蜷着三根不同卷曲的倒生毛，刺破表皮再慢慢夹出来～',
     hint: '挑针刺破只探出小毛尖，再换镊子沿轨迹慢慢抽出',
     need: 98,
@@ -397,18 +442,18 @@ var LEVELS = [
     area: 'mouth',
     areaTag: '嘴角特写',
     verb: '清理',
-    tool: 'cotton',
-    tools: ['cotton', 'tweezer', 'ring'],
-    introLine: '嘴角又起皮又长胡茬，还有两颗黑头，辛苦你组合清理啦！',
-    hint: '起皮先润软再撕；胡茬顺长势拔；黑头用粉刺环挤出',
+    tool: 'scrubber',
+    tools: ['steam', 'cotton', 'scrubber', 'tweezer', 'ring', 'serum'],
+    introLine: '嘴角有一片油脂白头带，用铲皮机微震滑过超解压！',
+    hint: '铲皮机清表层油脂带；热喷软化起皮后撕净；顺势拔胡茬',
     alignMin: 0.68,
     need: 85,
     force: { low: 15, high: 210 },
     targets: [
-      { type: 'dryskin', id: 'd1', x: 128, y: 404, ang: -55, size: 22, soft: 0, need: 80, grade: '嘴角起皮' },
-      { type: 'hair', id: 'h1', x: 242, y: 446, ang: -102, len: 32, hidden: 94, need: 94, width: 5.4, grade: '粗胡茬', bend: -0.05 },
-      { type: 'blackhead', id: 'b1', x: 154, y: 528, ang: -84, size: 10.5, fused: 1, soft: 0, need: 75, grade: '顽固黑头' },
-      { type: 'hair', id: 'h2', x: 264, y: 586, ang: -76, len: 26, hidden: 102, need: 102, width: 4.4, grade: '短胡茬', bend: 0.04 }
+      { type: 'sebum_patch', id: 'sp1', x: 186, y: 396, ang: 0, size: 42, grade: '表层油脂白头带', need: 90 },
+      { type: 'dryskin', id: 'd1', x: 126, y: 504, ang: -55, size: 22, soft: 0, need: 80, grade: '嘴角起皮' },
+      { type: 'hair', id: 'h1', x: 256, y: 502, ang: -102, len: 32, hidden: 94, need: 94, width: 5.4, grade: '粗胡茬', bend: -0.05 },
+      { type: 'hair', id: 'h2', x: 204, y: 586, ang: -76, len: 26, hidden: 102, need: 102, width: 4.4, grade: '短胡茬', bend: 0.04 }
     ]
   },
   {
@@ -417,17 +462,17 @@ var LEVELS = [
     area: 'ear',
     areaTag: '耳廓特写',
     verb: '清理',
-    tool: 'cotton',
-    tools: ['cotton', 'ring', 'pick', 'tweezer'],
-    introLine: '耳后平时看不见，居然藏了陈年黑头栓、大痘和卷曲毛！',
-    hint: '综合运用 4 种工具：黑头栓拔塞、大痘三步清、卷毛刺破抽出',
+    tool: 'steam',
+    tools: ['steam', 'cotton', 'ring', 'pick', 'tweezer', 'serum', 'roller'],
+    introLine: '耳后藏了陈年黑头栓、大痘和卷曲毛，先热喷再一步步精护！',
+    hint: '热喷软化 → 拔塞/爆痘/挑毛 → 精华收敛深毛孔',
     need: 80,
     force: { low: 15, high: 205 },
     targets: [
       { type: 'giant_blackhead', id: 'g1', x: 154, y: 368, ang: -76, size: 14, soft: 0, need: 94, grade: '陈年黑头栓' },
       { type: 'pimple', id: 'p1', state: 'mature', x: 264, y: 432, size: 14, grade: '成熟爆浆痘' },
       { type: 'underhair', id: 'u1', coilStyle: 'loop', x: 162, y: 526, ang: -22, gx: 0.927, gy: -0.375, len: 28, hidden: 104, need: 98, width: 3.3, grade: '皮下回勾毛', open: 0 },
-      { type: 'milia', id: 'm1', x: 274, y: 586, size: 8.6, open: 0, grade: '耳周脂肪粒' }
+      { type: 'milia', id: 'm1', x: 274, y: 584, size: 8.6, open: 0, grade: '耳周脂肪粒' }
     ]
   },
   {
@@ -436,20 +481,20 @@ var LEVELS = [
     area: 'cheek',
     areaTag: '面颊特写',
     verb: '清理',
-    tool: 'pick',
-    tools: ['pick', 'ring', 'cotton', 'tweezer'],
-    introLine: '明天要约会啦！全套精护大考验，拜托你帮我焕然一新！',
-    hint: '6 种皮肤问题全集结，按步骤耐心护理，最后彻底洁面',
+    tool: 'steam',
+    tools: ['steam', 'cotton', 'strip', 'scrubber', 'pick', 'ring', 'tweezer', 'serum', 'roller'],
+    introLine: '明天要约会啦！全套 SPA 道具配齐，从软化到收敛一步到位！',
+    hint: '按底部分类切换工具：准备软化 → 精细清理 → 收敛修复',
     checklist: true,
     need: 80,
     force: { low: 15, high: 205 },
     targets: [
-      { type: 'milia', id: 'm1', x: 118, y: 336, size: 8.6, open: 0, grade: '面颊脂肪粒' },
-      { type: 'underhair', id: 'u1', coilStyle: 'spiral', x: 266, y: 374, ang: -24, gx: 0.914, gy: -0.407, len: 28, hidden: 104, need: 98, width: 3.4, grade: '皮下螺旋毛', open: 0 },
-      { type: 'pimple', id: 'p1', state: 'mature', x: 128, y: 468, size: 13.8, grade: '成熟爆浆痘' },
-      { type: 'giant_blackhead', id: 'g1', x: 276, y: 498, ang: -88, size: 13.5, soft: 0, need: 90, grade: '陈年黑头栓' },
-      { type: 'dryskin', id: 'd1', x: 122, y: 590, ang: -70, size: 21, soft: 0, need: 80, grade: '干裂起皮' },
-      { type: 'hair', id: 'h1', x: 260, y: 616, ang: -82, len: 28, hidden: 96, need: 96, width: 3.0, grade: '面颊细毛', bend: -0.05 }
+      { type: 'pore_cluster', id: 'pc1', x: 132, y: 342, ang: -90, size: 36, grade: '鼻侧黑头群', need: 82 },
+      { type: 'underhair', id: 'u1', coilStyle: 'spiral', x: 268, y: 366, ang: -24, gx: 0.914, gy: -0.407, len: 28, hidden: 104, need: 98, width: 3.4, grade: '皮下螺旋毛', open: 0 },
+      { type: 'pimple', id: 'p1', state: 'mature', x: 126, y: 472, size: 13.8, grade: '成熟爆浆痘' },
+      { type: 'sebum_patch', id: 'sp1', x: 262, y: 486, ang: 0, size: 36, grade: '面颊油脂带', need: 84 },
+      { type: 'dryskin', id: 'd1', x: 126, y: 586, ang: -70, size: 21, soft: 0, need: 80, grade: '干裂起皮' },
+      { type: 'giant_blackhead', id: 'g1', x: 264, y: 594, ang: -88, size: 13.5, soft: 0, need: 90, grade: '陈年黑头栓' }
     ]
   }
 ];
@@ -464,8 +509,12 @@ var S = {
   holding: -1,
   hovered: -1,
   tool: 'tweezer',
+  activeTab: 'clean',   // prep | clean | repair
   pulseTool: null,      // 提示需要切换的工具名
   pulseT: 0,
+  repairBonus: 0,
+  compareSplit: 0.5,    // 结算页前后对比滑块位置 (0..1)
+  draggingCompare: false,
   pointer: { x: W * 0.5, y: H * 0.68, type: 'mouse', down: false, seen: false },
   tip: { x: W * 0.5, y: H * 0.68 },
   slips: 0,
@@ -498,17 +547,21 @@ var S = {
   },
   // UI 可点击热区
   ui: {
+    tabBtns: [],
     trayBtns: [],
     hudBack: null,
     hudRestart: null,
     hudMute: null,
     titlePlay: null,
     titleLevels: [],
+    compareRect: null,
     resultNext: null,
     resultReplay: null,
     resultHome: null
   }
 };
+var beforeCanvas = document.createElement('canvas');
+var afterCanvas = document.createElement('canvas');
 
 function setBfReaction(mood, line, duration) {
   S.bf.mood = mood;
@@ -1120,15 +1173,25 @@ function drawAnatomyBackdrop(c, area, rnd) {
    ========================================================================== */
 function toolFor(h) {
   if (h.type === 'hair') return 'tweezer';
-  if (h.type === 'blackhead') return (h.fused && !h.soft) ? 'cotton' : 'ring';
-  if (h.type === 'giant_blackhead') return h.soft ? 'tweezer' : 'cotton';
+  if (h.type === 'pore_cluster') return 'strip';
+  if (h.type === 'sebum_patch') return 'scrubber';
+  if (h.type === 'blackhead') return (h.fused && !h.soft) ? 'steam' : 'ring';
+  if (h.type === 'giant_blackhead') return h.soft ? 'tweezer' : 'steam';
   if (h.type === 'underhair') return (h.open >= 1) ? 'tweezer' : 'pick';
   if (h.type === 'milia') return (h.open >= 1) ? 'ring' : 'pick';
-  if (h.type === 'dryskin') return h.soft ? 'tweezer' : 'cotton';
+  if (h.type === 'dryskin') return h.soft ? 'tweezer' : 'steam';
   if (h.type === 'pimple' && h.state === 'mature') {
     return (h.pimpleStage === 'wipe') ? 'cotton' : 'ring';
   }
   return 'cotton';
+}
+
+function isToolValidFor(tool, h) {
+  var need = toolFor(h);
+  if (tool === need) return true;
+  // 温热喷雾与温润棉签都可用于术前软化，方便玩家自由选择
+  if (need === 'steam' && tool === 'cotton') return true;
+  return false;
 }
 
 function forceFor(h) {
@@ -1298,12 +1361,47 @@ function buildCoilPoints(style, x, y, gx, gy) {
   return pts;
 }
 
+function buildClusterDots(type, x, y, r, seed) {
+  var rnd = mulberry32(seed || 777);
+  var n = type === 'pore_cluster' ? 16 : 18;
+  var out = [];
+  for (var i = 0; i < n; i++) {
+    var a = rnd() * Math.PI * 2;
+    var rad = Math.sqrt(rnd()) * r * 0.88;
+    out.push({
+      dx: Math.cos(a) * rad * (type === 'pore_cluster' ? 1.15 : 1.25),
+      dy: Math.sin(a) * rad * 0.65,
+      r: type === 'pore_cluster' ? (1.8 + rnd() * 1.6) : (1.5 + rnd() * 1.4),
+      clean: 0
+    });
+  }
+  return out;
+}
+
+function captureSnapshot(targetCanvas, includeBlemishes) {
+  targetCanvas.width = Math.round(W * DPR);
+  targetCanvas.height = Math.round(H * DPR);
+  var sc = targetCanvas.getContext('2d');
+  sc.setTransform(DPR, 0, 0, DPR, 0, 0);
+  sc.drawImage(includeBlemishes ? skinCanvas : skinCleanCanvas, 0, 0, W, H);
+  if (includeBlemishes) {
+    var prevCtx = ctx;
+    ctx = sc;
+    drawBlemishes();
+    ctx = prevCtx;
+  }
+}
+
 function resetLevel(li) {
   S.level = clamp(li || 0, 0, LEVELS.length - 1);
   var L = LEVELS[S.level];
   S.tool = L.tool;
+  S.activeTab = (TOOLS_META[L.tool] && TOOLS_META[L.tool].tab) || 'clean';
   S.pulseTool = null;
   S.pulseT = 0;
+  S.repairBonus = 0;
+  S.compareSplit = 0.5;
+  S.draggingCompare = false;
   S.holding = -1;
   S.hovered = -1;
   S.slips = 0; S.reverses = 0; S.rough = 0; S.wrong = 0;
@@ -1314,7 +1412,7 @@ function resetLevel(li) {
   S.shakeAmt = 0;
   S.firstActionDone = false;
 
-  S.hairs = L.targets.map(function (t) {
+  S.hairs = L.targets.map(function (t, ti) {
     var rad = (t.ang !== undefined ? t.ang : -90) * Math.PI / 180;
     var gx = t.gx !== undefined ? t.gx : Math.cos(rad);
     var gy = t.gy !== undefined ? t.gy : Math.sin(rad);
@@ -1338,11 +1436,13 @@ function resetLevel(li) {
       openPx: 0,
       coilStyle: coilStyle,
       coilPts: t.type === 'underhair' ? buildCoilPoints(coilStyle, t.x, t.y, gx, gy) : null,
+      clusterDots: (t.type === 'pore_cluster' || t.type === 'sebum_patch') ? buildClusterDots(t.type, t.x, t.y, t.size || 38, L.id * 97 + ti * 31) : null,
       dragTrail: [],
       pimpleStage: (t.type === 'pimple' && t.state === 'mature') ? 'burst' : '',
       splatter: [],
       wipePx: 0,
       rootPx: 0,
+      repaired: 0,
       force: t.force || null,
       p: 0, done: false, doneT: 0,
       held: false, hover: 0,
@@ -1353,6 +1453,7 @@ function resetLevel(li) {
   });
 
   buildSkinForLevel(L);
+  captureSnapshot(beforeCanvas, true);
   if (S.hairs.length) {
     S.tip.x = S.hairs[0].x + 28;
     S.tip.y = S.hairs[0].y + 22;
@@ -1417,6 +1518,21 @@ function completeTarget(idx) {
     spawnFloat(h.x, h.y - 26, '脂肪粒啵地弹出！', '#ffffff');
     S.flying.push({ kind: 'pearl', x: h.x, y: h.y, vx: (Math.random() - 0.5) * 65, vy: -145, r: 4.8, rot: 0, life: 1 });
     setBfReaction('happy', '整颗小白珠完整弹出来啦！眼下光滑好多～', 2.8);
+  } else if (h.type === 'pore_cluster') {
+    Audio.pop();
+    S.shakeAmt = 3.8;
+    triggerSkinPop(h.x, h.y, 40, 1.0);
+    spawnParticles(h.x, h.y, 14, '#fff4e0', 85);
+    spawnSparkles(h.x, h.y, 10);
+    spawnFloat(h.x, h.y - 28, '整排黑头全粘下来啦！', '#fff6e0');
+    setBfReaction('happy', '哇！撕起来那一下太爽了，鼻梁瞬间细腻发光！', 3.0);
+  } else if (h.type === 'sebum_patch') {
+    Audio.soothe();
+    triggerSkinPop(h.x, h.y, 36, 0.8);
+    spawnParticles(h.x, h.y, 12, '#e4fff8', 75);
+    spawnSparkles(h.x, h.y, 9);
+    spawnFloat(h.x, h.y - 28, '表层油脂全铲净！', '#e8fff7');
+    setBfReaction('happy', '微震动麻麻的，表层白头油脂一下全干净啦！', 2.8);
   } else if (h.type === 'dryskin') {
     Audio.pluck();
     triggerSkinPop(h.x, h.y, 26, 0.75);
@@ -1477,8 +1593,8 @@ function engageTarget(idx, p) {
   var needTool = toolFor(h);
   S.firstActionDone = true;
 
-  // 如果拿错工具，温和提醒并高亮正确工具（短冷却防刷屏）
-  if (S.tool !== needTool) {
+  // 如果拿错工具，温和提醒并高亮正确工具（含所属分类页签脉冲）
+  if (!isToolValidFor(S.tool, h)) {
     if (S.t - (h._wrongAt || -99) > 1.2) {
       h._wrongAt = S.t;
       h.wrongNotified = true;
@@ -1486,22 +1602,22 @@ function engageTarget(idx, p) {
       h.red = Math.min(1, h.red + 0.55);
       h.shake = 0.8;
       S.pulseTool = needTool;
-      S.pulseT = 2.6;
+      S.pulseT = 2.8;
       Audio.wince();
       var tipMsg = '换「' + TOOLS_META[needTool].name + '」试试';
       if ((h.type === 'blackhead' && h.fused && !h.soft) || (h.type === 'giant_blackhead' && !h.soft)) {
         S.chips++;
-        tipMsg = '先用棉签敷软哦';
-        setBfReaction('wince', '嘶…角质太硬了，先用棉签敷软再处理吧！', 2.6);
+        tipMsg = '先用热喷雾或棉签软化';
+        setBfReaction('wince', '嘶…角质太硬了，先去「准备软化」热喷或敷软吧！', 2.6);
       } else if (h.type === 'dryskin' && !h.soft) {
-        tipMsg = '先用棉签润软死皮';
-        setBfReaction('wince', '嘶…太干了硬撕会流血的，先用棉签润一润！', 2.6);
+        tipMsg = '先用热喷雾/棉签润软';
+        setBfReaction('wince', '嘶…太干了硬撕会流血的，先润软再撕！', 2.6);
       } else if ((h.type === 'underhair' || h.type === 'milia') && h.open < 1) {
         S.pokes++;
         tipMsg = '先用挑针刺破表皮';
         setBfReaction('wince', '包在表皮底下出不来，先用挑针轻轻刺破一个小口～', 2.6);
       } else {
-        setBfReaction('wince', '这个好像该换' + TOOLS_META[needTool].name + '哦～', 2.4);
+        setBfReaction('wince', '这个该换「' + TOOLS_META[needTool].name + '」哦～', 2.4);
       }
       spawnFloat(h.x, h.y - 26, tipMsg, '#ffd9b3');
     }
@@ -1540,6 +1656,11 @@ function onDown(p) {
   }
 
   if (S.phase === 'result') {
+    if (S.ui.compareRect && hitRect(p, S.ui.compareRect)) {
+      S.draggingCompare = true;
+      S.compareSplit = clamp((p.x - S.ui.compareRect.x) / S.ui.compareRect.w, 0.05, 0.95);
+      return;
+    }
     if (hitRect(p, S.ui.resultNext)) {
       Audio.tap();
       startLevel(S.level < LEVELS.length - 1 ? S.level + 1 : 0);
@@ -1568,6 +1689,25 @@ function onDown(p) {
     return;
   }
 
+  // 底部工具分类页签切换
+  for (var ti = 0; ti < S.ui.tabBtns.length; ti++) {
+    var tb = S.ui.tabBtns[ti];
+    if (hitRect(p, tb)) {
+      S.activeTab = tb.tab;
+      // 切换分类时如果当前工具不在该分类，自动选中该分类第一个可用工具
+      var L = LEVELS[S.level];
+      var inTab = (L.tools || []).filter(function (nm) { return TOOLS_META[nm] && TOOLS_META[nm].tab === tb.tab; });
+      if (inTab.length && inTab.indexOf(S.tool) < 0) {
+        if (S.holding >= 0) release();
+        S.tool = inTab[0];
+        if (S.pulseTool === S.tool) S.pulseTool = null;
+      }
+      S.pointer.down = false;
+      Audio.tap();
+      return;
+    }
+  }
+
   // 底部工具托盘
   for (var k = 0; k < S.ui.trayBtns.length; k++) {
     var b = S.ui.trayBtns[k];
@@ -1581,20 +1721,78 @@ function onDown(p) {
     }
   }
 
+  // 收敛修复道具（收敛精华 / 冰镇滚轮）随时可用，无需锁定未完成患处
+  if (S.tool === 'serum' || S.tool === 'roller') {
+    S.firstActionDone = true;
+    applyRepairAt(S.tip.x, S.tip.y, 18);
+    return;
+  }
+
   // 始终用“工具尖端”去接触患处：手指握在右下方手柄处，绝不遮挡患处
   var idx = tryGrab(S.tip.x, S.tip.y);
   if (idx >= 0) engageTarget(idx, p);
+}
+
+function applyRepairAt(x, y, strength) {
+  var isSerum = S.tool === 'serum';
+  if (isSerum) {
+    Audio.drop();
+    spawnParticles(x, y, 2, 'rgba(182,248,236,0.9)', 28);
+  } else {
+    Audio.roll();
+    if (Math.random() < 0.35) spawnParticles(x + (Math.random() - 0.5) * 18, y + (Math.random() - 0.5) * 10, 1, 'rgba(205,252,244,0.75)', 18);
+  }
+  var hitAny = false;
+  for (var i = 0; i < S.hairs.length; i++) {
+    var h = S.hairs[i];
+    if (Math.hypot(x - h.x, y - h.y) > 48) continue;
+    if (h.red > 0.05) { h.red = Math.max(0, h.red - strength * 0.015); hitAny = true; }
+    if (h.done && h.repaired < 1) {
+      h.repaired = Math.min(1, h.repaired + strength * 0.014);
+      hitAny = true;
+      if (h.repaired >= 1 && !h._repairNotified) {
+        h._repairNotified = true;
+        S.repairBonus++;
+        spawnSparkles(h.x, h.y, 6);
+        spawnFloat(h.x, h.y - 22, isSerum ? '毛孔收敛紧致！' : '冰敷退红舒缓！', '#d8fff5');
+        setBfReaction('bliss', isSerum ? '好清凉！感觉大毛孔一下子收紧了～' : '嘶——冰冰凉凉的，好舒服呀！', 2.6);
+      }
+    }
+  }
+  if (!hitAny && Math.random() < 0.06) {
+    setBfReaction('bliss', isSerum ? '精华吸收得好快～' : '冰镇滚轮滑在脸上好放松～', 2.0);
+  }
 }
 
 function onMove(p) {
   updateTip(p);
   S.pointer.seen = true;
 
+  if (S.phase === 'result') {
+    if (S.draggingCompare && S.ui.compareRect) {
+      S.compareSplit = clamp((p.x - S.ui.compareRect.x) / S.ui.compareRect.w, 0.05, 0.95);
+    }
+    return;
+  }
   if (S.phase === 'wash') {
     if (S.pointer.down) washMove(S.tip);
     return;
   }
   if (S.phase !== 'play') return;
+
+  // 收敛精华 / 冰镇滚轮：滑动即持续收敛深毛孔与泛红
+  if (S.pointer.down && (S.tool === 'serum' || S.tool === 'roller')) {
+    applyRepairAt(S.tip.x, S.tip.y, 12);
+    return;
+  }
+
+  // 温热喷雾：按住移动时持续喷出温润白雾粒子
+  if (S.pointer.down && S.tool === 'steam') {
+    Audio.steam();
+    if (Math.random() < 0.65) {
+      spawnParticles(S.tip.x + (Math.random() - 0.5) * 18, S.tip.y + (Math.random() - 0.5) * 14, 1, 'rgba(255,252,248,0.62)', 24);
+    }
+  }
 
   // 更新悬停状态
   S.hovered = S.holding >= 0 ? S.holding : tryGrab(S.tip.x, S.tip.y);
@@ -1631,6 +1829,42 @@ function onMove(p) {
     }
   } else if (h.v < F.high * 0.72) {
     h.overStreak = false;
+  }
+
+  // 00A) 鼻梁黑头群（撕拉鼻贴：0..0.45 贴敷抚平 → 0.45..1.0 向上匀速撕起带出整排黑头尖刺）
+  if (h.type === 'pore_cluster') {
+    if (h.p < 0.45) {
+      h.p = Math.min(0.45, h.p + (d / 65) * 0.45);
+      Audio.wipe();
+      if (h.p >= 0.45) {
+        Audio.soothe();
+        spawnFloat(h.x, h.y - 34, '贴合干透！向上撕起鼻贴', '#fff6e0');
+        setBfReaction('calm', '慢点慢点，要向上撕起来啦！', 2.8);
+      }
+      return;
+    }
+    var upPush = -dy > 0 ? Math.max(-dy, d * 0.55) : d * 0.2;
+    h.p = Math.min(1, h.p + (upPush / h.need) * 0.55);
+    Audio.peel((h.p - 0.45) / 0.55);
+    if (h.p >= 1) completeTarget(S.holding);
+    return;
+  }
+
+  // 00B) 表层油脂白头带（超声波铲皮机微震匀速滑过，逐颗铲净并喷出水雾）
+  if (h.type === 'sebum_patch') {
+    h.p = Math.min(1, h.p + d / (h.need * 1.15));
+    Audio.scrub();
+    if (Math.random() < 0.5) spawnParticles(S.tip.x, S.tip.y - 6, 1, 'rgba(225,252,248,0.8)', 35);
+    if (h.clusterDots) {
+      for (var sdi = 0; sdi < h.clusterDots.length; sdi++) {
+        var dot = h.clusterDots[sdi];
+        var distDot = Math.hypot(S.tip.x - (h.x + dot.dx), S.tip.y - (h.y + dot.dy));
+        if (distDot < 24) dot.clean = Math.min(1, dot.clean + d / 20);
+        dot.clean = Math.max(dot.clean, clamp(h.p * 1.18 - sdi * 0.02, 0, 1));
+      }
+    }
+    if (h.p >= 1) completeTarget(S.holding);
+    return;
   }
 
   // 0A) 眼周/面颊脂肪粒（挑针刺破微口 → 粉刺环轻推整颗硬白珠弹出）
@@ -1928,6 +2162,7 @@ function onMove(p) {
 
 function release() {
   S.pointer.down = false;
+  S.draggingCompare = false;
   if (S.wash) { S.wash._lx = S.wash._ly = undefined; S.wash.fast = false; }
   if (S.holding < 0) return;
   var h = S.hairs[S.holding];
@@ -2095,8 +2330,9 @@ function updateWash(dt) {
    8. 结算评分
    ========================================================================== */
 function finishToResult() {
+  captureSnapshot(afterCanvas, false);
   var clean = 100;
-  var comfort = clamp(100 - S.rough * 5 - S.wrong * 4 - S.reverses * 3 - (S.wash ? S.wash.over * 4 : 0) + (S.washDone ? 10 : 0), 55, 100);
+  var comfort = clamp(100 - S.rough * 5 - S.wrong * 4 - S.reverses * 3 - (S.wash ? S.wash.over * 4 : 0) + (S.washDone ? 10 : 0) + S.repairBonus * 4, 55, 100);
   var mood = clamp(Math.round(clean * 0.45 + comfort * 0.55), 60, 100);
   var stars = mood >= 92 ? 3 : (mood >= 78 ? 2 : 1);
 
@@ -2108,6 +2344,7 @@ function finishToResult() {
 
   S.result = { clean: clean, comfort: comfort, mood: mood, stars: stars, reaction: reaction };
   S.resultT = 0;
+  S.compareSplit = 0.5;
   S.phase = 'result';
   saveProgress(LEVELS[S.level].id, stars, mood);
   Audio.complete();
@@ -2126,6 +2363,8 @@ function drawBlemishes() {
     var h = S.hairs[i];
     if (h.type === 'blackhead') drawBlackhead(h);
     else if (h.type === 'giant_blackhead') drawGiantBlackhead(h);
+    else if (h.type === 'pore_cluster') drawPoreCluster(h);
+    else if (h.type === 'sebum_patch') drawSebumPatch(h);
     else if (h.type === 'pimple') drawPimple(h);
     else if (h.type === 'underhair') drawUnderhair(h);
     else if (h.type === 'milia') drawMilia(h);
@@ -2137,6 +2376,124 @@ function drawBlemishes() {
       drawInWorldGuide(h);
     }
   }
+}
+
+function drawPoreCluster(h) {
+  ctx.save();
+  var dots = h.clusterDots || [];
+  var r = h.size || 40;
+  var applyP = clamp(h.p / 0.45, 0, 1);
+  var peelP = h.p > 0.45 ? clamp((h.p - 0.45) / 0.55, 0, 1) : 0;
+
+  if (h.done) {
+    // 撕净后毛孔瞬间细腻透亮（微弱收缩毛孔点）
+    var fade = Math.max(0.15, 1 - h.doneT * 0.4 - (h.repaired || 0) * 0.6);
+    for (var di = 0; di < dots.length; di++) {
+      ctx.fillStyle = 'rgba(154,96,76,' + (0.24 * fade).toFixed(3) + ')';
+      ctx.beginPath(); ctx.arc(h.x + dots[di].dx, h.y + dots[di].dy, dots[di].r * 0.48, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.restore();
+    return;
+  }
+
+  // 1. 鼻梁上的密集小黑头群（随着鼻贴向上撕起，下方露出的毛孔瞬间变干净！）
+  var peelLineY = h.y + r * 0.68 - peelP * (r * 1.45);
+  for (var i = 0; i < dots.length; i++) {
+    var d = dots[i];
+    var px = h.x + d.dx, py = h.y + d.dy;
+    var peeled = peelP > 0 && py > peelLineY;
+    if (peeled) {
+      // 刚被鼻贴拔干净的细小空毛孔
+      ctx.fillStyle = 'rgba(154,96,76,0.28)';
+      ctx.beginPath(); ctx.arc(px, py, d.r * 0.55, 0, Math.PI * 2); ctx.fill();
+    } else {
+      ctx.fillStyle = 'rgba(66,42,32,0.88)';
+      ctx.beginPath(); ctx.arc(px, py, d.r, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = 'rgba(255,242,228,0.28)';
+      ctx.beginPath(); ctx.arc(px - d.r * 0.3, py - d.r * 0.3, d.r * 0.25, 0, Math.PI * 2); ctx.fill();
+    }
+  }
+
+  // 2. 贴上去并向上翻卷撕起的哑光白鼻贴（背面密密麻麻粘着一排小黑头尖刺！）
+  if (applyP > 0.04) {
+    var sw = r * 2.25, sh = r * 1.15;
+    var topY = h.y - sh * 0.5;
+    var visBottomY = Math.min(h.y + sh * 0.5, peelLineY);
+    var visH = Math.max(0, visBottomY - topY);
+
+    ctx.save();
+    ctx.globalAlpha = 0.88 * applyP;
+    if (visH > 2) {
+      ctx.fillStyle = '#faf6f0';
+      ctx.strokeStyle = 'rgba(218,204,190,0.9)';
+      ctx.lineWidth = 1.4;
+      roundRect(ctx, h.x - sw * 0.5, topY, sw, visH, 14);
+      ctx.fill(); ctx.stroke();
+    }
+    // 向上翻卷的鼻贴背面（超解压视觉：背面粘满一排小黑头尖刺！）
+    if (peelP > 0.04) {
+      var curlH = Math.min(sh * 0.85, peelP * sh * 0.95);
+      ctx.fillStyle = '#f2ebe0';
+      ctx.strokeStyle = 'rgba(196,180,164,0.85)';
+      roundRect(ctx, h.x - sw * 0.48, visBottomY - curlH, sw * 0.96, curlH, 12);
+      ctx.fill(); ctx.stroke();
+      // 贴纸背面粘下来的黑头油脂小尖刺
+      for (var k = 0; k < dots.length; k++) {
+        var dk = dots[k];
+        if (h.y + dk.dy <= peelLineY) continue;
+        var sx = h.x + dk.dx * 0.92;
+        var sy = visBottomY - (h.y + dk.dy - peelLineY) * 0.55;
+        if (sy > visBottomY - curlH + 5 && sy < visBottomY - 3) {
+          ctx.fillStyle = '#4a3226';
+          ctx.beginPath(); ctx.arc(sx, sy, dk.r * 0.72, 0, Math.PI * 2); ctx.fill();
+          ctx.strokeStyle = '#ead4a6';
+          ctx.lineWidth = 1.3;
+          ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(sx, sy - 4.5); ctx.stroke();
+        }
+      }
+    }
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
+function drawSebumPatch(h) {
+  ctx.save();
+  var dots = h.clusterDots || [];
+  var r = h.size || 40;
+  if (h.done) {
+    var fade = Math.max(0, 1 - h.doneT * 0.5);
+    if (fade > 0.02) {
+      var gl = ctx.createRadialGradient(h.x, h.y, 4, h.x, h.y, r * 1.1);
+      gl.addColorStop(0, 'rgba(225,255,248,' + (0.28 * fade).toFixed(3) + ')');
+      gl.addColorStop(1, 'rgba(225,255,248,0)');
+      ctx.fillStyle = gl;
+      ctx.beginPath(); ctx.ellipse(h.x, h.y, r * 1.2, r * 0.72, 0, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.restore();
+    return;
+  }
+
+  // 表层微泛油光的白头油脂带
+  var oilA = 0.24 * (1 - h.p * 0.85);
+  var og = ctx.createRadialGradient(h.x, h.y, 4, h.x, h.y, r * 1.2);
+  og.addColorStop(0, 'rgba(248,228,186,' + oilA.toFixed(3) + ')');
+  og.addColorStop(1, 'rgba(248,228,186,0)');
+  ctx.fillStyle = og;
+  ctx.beginPath(); ctx.ellipse(h.x, h.y, r * 1.3, r * 0.78, 0, 0, Math.PI * 2); ctx.fill();
+
+  for (var i = 0; i < dots.length; i++) {
+    var d = dots[i];
+    var rem = 1 - d.clean;
+    if (rem <= 0.05) continue;
+    var px = h.x + d.dx, py = h.y + d.dy;
+    ctx.fillStyle = 'rgba(252,240,206,' + (0.88 * rem).toFixed(3) + ')';
+    ctx.beginPath(); ctx.arc(px, py, d.r * rem * 1.05, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = 'rgba(192,138,108,' + (0.45 * rem).toFixed(3) + ')';
+    ctx.lineWidth = 0.7;
+    ctx.stroke();
+  }
+  ctx.restore();
 }
 
 function drawMilia(h) {
@@ -2265,40 +2622,53 @@ function drawDryskin(h) {
 /* 真实 3D 毛孔深坑/痘坑 + 动态弹性收缩渲染器
    - 刚挤出/拔塞时：毛孔仍处于扩张状态（立体深阴影 + 右下缘受光高光唇边 + 微红泛晕）
    - 随后 4.5 秒内缓慢弹性回缩，但不会魔术般抹平，始终保留真实紧致毛孔/浅痘坑，直到洁面收尾 */
-function drawPoreCrater(x, y, baseR, depth, doneT, minScale) {
+function drawPoreCrater(x, y, baseR, depth, doneT, minScale, repaired) {
   var t = clamp(doneT / 4.5, 0, 1);
-  // 欠阻尼弹性回缩曲线：先微扩一点再缓慢收紧
   var ease = 1 - Math.pow(1 - t, 2.4);
+  var rep = clamp(repaired || 0, 0, 1);
   var washTighten = (S.phase === 'wash' && S.wash) ? (1 - S.wash.cov * 0.25) : 1;
-  var scale = lerp(1.08, minScale || 0.48, ease) * washTighten;
+  // 涂抹收敛精华或冰滚轮后，肉眼可见深毛孔迅速收缩变细、泛红消退！
+  var repTighten = 1 - rep * 0.56;
+  var scale = lerp(1.08, minScale || 0.48, ease) * washTighten * repTighten;
   var r = baseR * scale;
-  var redAlpha = lerp(0.32, 0.10, ease) * washTighten;
+  var effDepth = depth * (1 - rep * 0.52);
+  var redAlpha = lerp(0.32, 0.10, ease) * washTighten * (1 - rep * 0.85);
 
   ctx.save();
   // 1. 刚拔完/挤完周边的微红充血圈
-  var flush = ctx.createRadialGradient(x, y, r * 0.5, x, y, r * 2.3);
-  flush.addColorStop(0, 'rgba(196,94,78,' + redAlpha.toFixed(3) + ')');
-  flush.addColorStop(1, 'rgba(196,94,78,0)');
-  ctx.fillStyle = flush;
-  ctx.beginPath(); ctx.arc(x, y, r * 2.3, 0, Math.PI * 2); ctx.fill();
+  if (redAlpha > 0.01) {
+    var flush = ctx.createRadialGradient(x, y, r * 0.5, x, y, r * 2.3);
+    flush.addColorStop(0, 'rgba(196,94,78,' + redAlpha.toFixed(3) + ')');
+    flush.addColorStop(1, 'rgba(196,94,78,0)');
+    ctx.fillStyle = flush;
+    ctx.beginPath(); ctx.arc(x, y, r * 2.3, 0, Math.PI * 2); ctx.fill();
+  }
+  // 涂完收敛精华后的一层水润冰透光晕
+  if (rep > 0.08) {
+    var cool = ctx.createRadialGradient(x, y, 1, x, y, r * 2.4);
+    cool.addColorStop(0, 'rgba(198,255,244,' + (0.28 * rep).toFixed(3) + ')');
+    cool.addColorStop(1, 'rgba(198,255,244,0)');
+    ctx.fillStyle = cool;
+    ctx.beginPath(); ctx.arc(x, y, r * 2.4, 0, Math.PI * 2); ctx.fill();
+  }
 
   // 2. 外圈微隆起的受压坑沿
-  ctx.strokeStyle = 'rgba(255,244,234,' + (0.42 * (1 - ease * 0.35)).toFixed(3) + ')';
-  ctx.lineWidth = Math.max(1.1, r * 0.22);
+  ctx.strokeStyle = 'rgba(255,244,234,' + (0.42 * (1 - ease * 0.35) * (1 - rep * 0.3)).toFixed(3) + ')';
+  ctx.lineWidth = Math.max(1.0, r * 0.22);
   ctx.beginPath(); ctx.arc(x + r * 0.08, y + r * 0.08, r * 1.05, 0.15, Math.PI * 0.92); ctx.stroke();
 
   // 3. 深邃立体镂空坑洞（左上内壁深影 + 底部深红褐孔底）
   var hole = ctx.createRadialGradient(x - r * 0.28, y - r * 0.28, r * 0.08, x, y, r);
-  hole.addColorStop(0, 'rgba(48,20,14,' + (0.82 * depth).toFixed(3) + ')');
-  hole.addColorStop(0.55, 'rgba(98,46,34,' + (0.64 * depth).toFixed(3) + ')');
-  hole.addColorStop(0.88, 'rgba(148,86,66,' + (0.36 * depth).toFixed(3) + ')');
+  hole.addColorStop(0, 'rgba(48,20,14,' + (0.82 * effDepth).toFixed(3) + ')');
+  hole.addColorStop(0.55, 'rgba(98,46,34,' + (0.64 * effDepth).toFixed(3) + ')');
+  hole.addColorStop(0.88, 'rgba(148,86,66,' + (0.36 * effDepth).toFixed(3) + ')');
   hole.addColorStop(1, 'rgba(148,86,66,0)');
   ctx.fillStyle = hole;
   ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
 
   // 4. 坑口左上内边缘锐利暗线（强化 3D 凹陷感）
-  ctx.strokeStyle = 'rgba(62,28,18,' + (0.48 * depth).toFixed(3) + ')';
-  ctx.lineWidth = Math.max(0.9, r * 0.15);
+  ctx.strokeStyle = 'rgba(62,28,18,' + (0.48 * effDepth).toFixed(3) + ')';
+  ctx.lineWidth = Math.max(0.8, r * 0.15);
   ctx.beginPath(); ctx.arc(x, y, r * 0.88, Math.PI * 1.05, Math.PI * 1.92); ctx.stroke();
   ctx.restore();
 }
@@ -2310,8 +2680,7 @@ function drawGiantBlackhead(h) {
   var y = h.y;
 
   if (h.done) {
-    // 巨型黑头拔塞后：清晰可见的深毛孔空洞，4.5 秒内弹性缓慢收缩（绝不凭空抹平！）
-    drawPoreCrater(x, y, r * 0.82, 1.0, h.doneT, 0.54);
+    drawPoreCrater(x, y, r * 0.82, 1.0, h.doneT, 0.54, h.repaired);
     ctx.restore();
     return;
   }
@@ -2552,7 +2921,7 @@ function drawBlackhead(h) {
   var r = h.size;
   if (h.done) {
     // 清理完留下的真实立体空毛孔，随后 4.5 秒内自然弹性收缩
-    drawPoreCrater(h.x, h.y, r * (h.fused ? 0.72 : 0.62), h.fused ? 0.9 : 0.75, h.doneT, 0.44);
+    drawPoreCrater(h.x, h.y, r * (h.fused ? 0.72 : 0.62), h.fused ? 0.9 : 0.75, h.doneT, 0.44, h.repaired);
     ctx.restore();
     return;
   }
@@ -2642,7 +3011,7 @@ function drawPimple(h) {
   if (h.done) {
     if (h.state === 'mature') {
       // 大痘挤完痘根后：留下真实的 3D 凹陷痘坑/敞开毛孔，缓慢弹性回缩
-      drawPoreCrater(x, y, r * 0.62, 0.92, h.doneT, 0.50);
+      drawPoreCrater(x, y, r * 0.62, 0.92, h.doneT, 0.50, h.repaired);
     } else {
       var fade = Math.max(0, 1 - h.doneT * 0.45);
       if (fade > 0.02) {
@@ -3001,6 +3370,98 @@ function drawActiveTool() {
     ctx.lineWidth = 1;
     ctx.beginPath(); ctx.moveTo(44, -1.2); ctx.lineTo(152, -1.2); ctx.stroke();
     ctx.restore();
+  } else if (S.tool === 'steam') {
+    // 温热纳米喷雾仪：按住喷出柔和温润白雾扇面
+    if (pressed) {
+      var mistG = ctx.createRadialGradient(tx, ty, 4, tx, ty, 52);
+      mistG.addColorStop(0, 'rgba(255,252,248,0.48)');
+      mistG.addColorStop(0.55, 'rgba(255,248,242,0.22)');
+      mistG.addColorStop(1, 'rgba(255,248,242,0)');
+      ctx.fillStyle = mistG;
+      ctx.beginPath(); ctx.arc(tx, ty, 52, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.save();
+    ctx.translate(tx, ty);
+    ctx.rotate(ang);
+    ctx.fillStyle = '#f6f2ee';
+    ctx.strokeStyle = '#d4c8be';
+    ctx.lineWidth = 1.4;
+    roundRect(ctx, 16, -12, 136, 24, 12); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#e5c18d';
+    ctx.beginPath(); ctx.arc(24, 0, 5, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  } else if (S.tool === 'strip') {
+    // 撕拉鼻贴（捏着一角的哑光白贴片）
+    ctx.save();
+    ctx.translate(tx, ty);
+    ctx.rotate(ang);
+    ctx.fillStyle = 'rgba(252,248,242,0.92)';
+    ctx.strokeStyle = '#d4c6b8';
+    ctx.lineWidth = 1.5;
+    roundRect(ctx, -18, -14, 46, 28, 10); ctx.fill(); ctx.stroke();
+    // 牵引细柄引导至握持点
+    ctx.strokeStyle = 'rgba(255,244,234,0.45)';
+    ctx.lineWidth = 2;
+    ctx.setLineDash([4, 4]);
+    ctx.beginPath(); ctx.moveTo(28, 0); ctx.lineTo(120, 0); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+  } else if (S.tool === 'scrubber') {
+    // 超声波铲皮机（银色扁平微震金属铲头 + 珍珠白机身）
+    ctx.save();
+    ctx.translate(tx, ty);
+    ctx.rotate(ang);
+    var bladeG = ctx.createLinearGradient(0, -14, 34, 14);
+    bladeG.addColorStop(0, '#ffffff');
+    bladeG.addColorStop(0.5, '#cbd4de');
+    bladeG.addColorStop(1, '#8c96a2');
+    ctx.fillStyle = bladeG;
+    roundRect(ctx, -4, -13, 38, 26, 4); ctx.fill();
+    ctx.fillStyle = '#f8f5f2';
+    ctx.strokeStyle = '#d4cbc2';
+    ctx.lineWidth = 1.4;
+    roundRect(ctx, 32, -14, 124, 28, 13); ctx.fill(); ctx.stroke();
+    // 机身微震指示灯
+    ctx.fillStyle = pressed ? '#6ee8c0' : '#b8d6cc';
+    ctx.beginPath(); ctx.arc(58, 0, 3.5, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  } else if (S.tool === 'serum') {
+    // 收敛精华玻璃滴管（透亮薄荷绿精华液 + 滴管尖水滴）
+    ctx.save();
+    ctx.translate(tx, ty);
+    ctx.rotate(ang);
+    ctx.fillStyle = 'rgba(210,252,244,0.55)';
+    ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+    ctx.lineWidth = 1.4;
+    roundRect(ctx, 6, -5.5, 72, 11, 5); ctx.fill(); ctx.stroke();
+    // 金色滴管盖 + 磨砂胶头
+    ctx.fillStyle = '#e2be86';
+    roundRect(ctx, 76, -8.5, 18, 17, 4); ctx.fill();
+    ctx.fillStyle = '#f5efe8';
+    roundRect(ctx, 92, -9.5, 58, 19, 9.5); ctx.fill();
+    // 尖端晶莹水滴
+    ctx.fillStyle = 'rgba(182,250,238,0.92)';
+    ctx.beginPath(); ctx.arc(2, 0, pressed ? 4.5 : 3.2, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  } else if (S.tool === 'roller') {
+    // 翡翠冰镇滚轮（温润玉石滚轴 + 香槟金支架）
+    ctx.save();
+    ctx.translate(tx, ty);
+    ctx.rotate(ang);
+    var jadeG = ctx.createLinearGradient(-12, -22, 12, 22);
+    jadeG.addColorStop(0, '#c8f2e4');
+    jadeG.addColorStop(0.5, '#7ec8b2');
+    jadeG.addColorStop(1, '#589e8a');
+    ctx.fillStyle = jadeG;
+    roundRect(ctx, -10, -21, 20, 42, 10); ctx.fill();
+    ctx.strokeStyle = '#e5c188';
+    ctx.lineWidth = 3.2;
+    ctx.beginPath(); ctx.moveTo(0, -21); ctx.lineTo(14, -21); ctx.lineTo(28, 0); ctx.lineTo(14, 21); ctx.lineTo(0, 21); ctx.stroke();
+    ctx.strokeStyle = '#d9b57c';
+    ctx.lineWidth = 6.5;
+    ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(28, 0); ctx.lineTo(152, 0); ctx.stroke();
+    ctx.restore();
   }
 
   // 手柄末端的柔和“握持区”光圈（直观告诉手机玩家：手指按在手柄这儿拖，完全不遮挡患处）
@@ -3243,74 +3704,154 @@ function drawHUD() {
 function drawTray() {
   var L = LEVELS[S.level];
   S.ui.trayBtns = [];
+  S.ui.tabBtns = [];
   if (S.phase !== 'play' || !L.tools || L.tools.length < 2) return;
 
-  var n = L.tools.length, gap = 10, bh = 66;
-  var bw = (W - 36 - gap * (n - 1)) / n;
-  var y = H - 88;
+  // 1. 过滤当前关卡拥有的分类页签（避免空页签，保持极简干净）
+  var availTabs = TOOL_TABS.filter(function (tb) {
+    return L.tools.some(function (t) { return TOOLS_META[t] && TOOLS_META[t].tab === tb.id; });
+  });
+  if (!availTabs.some(function (tb) { return tb.id === S.activeTab; })) {
+    S.activeTab = availTabs[0].id;
+  }
+
+  // 底部磨砂收纳面板底托（视觉整合，不零散漂浮）
+  var panelY = H - 126;
+  ctx.save();
+  var bgG = ctx.createLinearGradient(0, panelY - 12, 0, H);
+  bgG.addColorStop(0, 'rgba(26,16,12,0)');
+  bgG.addColorStop(0.25, 'rgba(26,16,12,0.58)');
+  bgG.addColorStop(1, 'rgba(20,12,9,0.82)');
+  ctx.fillStyle = bgG;
+  ctx.fillRect(0, panelY - 12, W, H - panelY + 12);
+
+  // 2. 顶部 3 分类胶囊页签（① 准备软化 | ② 精细清理 | ③ 收敛修复）
+  var tn = availTabs.length;
+  var tGap = 8, tW = (W - 36 - tGap * (tn - 1)) / tn, tH = 28, tY = panelY + 4;
+  var pulseTab = (S.pulseTool && S.pulseT > 0 && TOOLS_META[S.pulseTool]) ? TOOLS_META[S.pulseTool].tab : null;
+
+  for (var ti = 0; ti < tn; ti++) {
+    var tb = availTabs[ti];
+    var tx = 18 + ti * (tW + tGap);
+    var tOn = S.activeTab === tb.id;
+    var tPulse = pulseTab === tb.id && !tOn;
+    S.ui.tabBtns.push({ x: tx, y: tY, w: tW, h: tH, tab: tb.id });
+
+    ctx.fillStyle = tOn ? 'rgba(255,244,228,0.22)' : 'rgba(255,244,234,0.06)';
+    roundRect(ctx, tx, tY, tW, tH, 14); ctx.fill();
+    ctx.strokeStyle = tPulse
+      ? 'rgba(142,240,196,0.92)'
+      : (tOn ? 'rgba(255,232,202,0.55)' : 'rgba(255,240,228,0.12)');
+    ctx.lineWidth = tPulse ? 1.6 : 1;
+    roundRect(ctx, tx, tY, tW, tH, 14); ctx.stroke();
+
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = tOn ? '#fff6e8' : 'rgba(255,238,224,0.68)';
+    ctx.font = (tOn ? '600 ' : '500 ') + '11px "PingFang SC","Microsoft YaHei",sans-serif';
+    ctx.fillText(tb.label, tx + tW * 0.5, tY + tH * 0.5 + 0.5);
+
+    // 如果需要切换的工具在另一个页签里，亮起柔和薄荷小圆点提示
+    if (tPulse) {
+      ctx.fillStyle = '#8ef0c4';
+      ctx.beginPath(); ctx.arc(tx + tW - 10, tY + 9, 3.5, 0, Math.PI * 2); ctx.fill();
+    }
+  }
+
+  // 3. 当前分类下的道具卡片（永远只有 2~5 张宽松卡片，绝不拥挤！）
+  var visibleTools = L.tools.filter(function (t) { return TOOLS_META[t] && TOOLS_META[t].tab === S.activeTab; });
+  var n = visibleTools.length;
+  var gap = n >= 5 ? 6 : 10;
+  var bh = 62;
+  var bw = Math.min(148, (W - 36 - gap * (n - 1)) / n);
+  var totalW = bw * n + gap * (n - 1);
+  var startX = (W - totalW) * 0.5;
+  var y = tY + tH + 10;
 
   for (var i = 0; i < n; i++) {
-    var tool = L.tools[i];
-    var x = 18 + i * (bw + gap);
+    var tool = visibleTools[i];
+    var x = startX + i * (bw + gap);
     var on = S.tool === tool;
     var pulsing = S.pulseTool === tool && S.pulseT > 0;
-    var dy = on ? -4 : 0;
+    var dy = on ? -3 : 0;
     S.ui.trayBtns.push({ x: x, y: y + dy, w: bw, h: bh, tool: tool });
 
     ctx.save();
     if (on) {
-      ctx.shadowColor = 'rgba(255,222,175,0.55)';
-      ctx.shadowBlur = 16;
+      ctx.shadowColor = 'rgba(255,222,175,0.48)';
+      ctx.shadowBlur = 14;
     } else if (pulsing) {
       ctx.shadowColor = 'rgba(130,235,190,0.75)';
       ctx.shadowBlur = 14 + Math.sin(S.t * 10) * 6;
     }
 
-    ctx.fillStyle = on ? 'rgba(255,244,228,0.96)' : 'rgba(38,24,18,0.62)';
-    roundRect(ctx, x, y + dy, bw, bh, 18); ctx.fill();
+    ctx.fillStyle = on ? 'rgba(255,244,228,0.96)' : 'rgba(42,26,20,0.68)';
+    roundRect(ctx, x, y + dy, bw, bh, 16); ctx.fill();
     ctx.shadowBlur = 0;
 
     ctx.strokeStyle = pulsing
       ? 'rgba(142,240,196,0.95)'
-      : (on ? 'rgba(255,255,255,0.9)' : 'rgba(255,240,228,0.20)');
+      : (on ? 'rgba(255,255,255,0.9)' : 'rgba(255,240,228,0.18)');
     ctx.lineWidth = pulsing ? 2 : 1;
-    roundRect(ctx, x, y + dy, bw, bh, 18); ctx.stroke();
+    roundRect(ctx, x, y + dy, bw, bh, 16); ctx.stroke();
 
-    // 工具图标
-    var ix = x + bw * 0.5, iy = y + dy + 20;
+    // 极简统一线性工具图标
+    var ix = x + bw * 0.5, iy = y + dy + 18;
     ctx.strokeStyle = on ? '#42261b' : '#fff4e8';
     ctx.fillStyle = on ? '#42261b' : '#fff4e8';
     ctx.lineCap = 'round';
     if (tool === 'ring') {
-      ctx.lineWidth = 2.2;
-      ctx.beginPath(); ctx.ellipse(ix - 3, iy, 7, 5.5, -0.3, 0, Math.PI * 2); ctx.stroke();
-      ctx.lineWidth = 2.8;
-      ctx.beginPath(); ctx.moveTo(ix + 4, iy + 1); ctx.lineTo(ix + 13, iy + 4); ctx.stroke();
+      ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.ellipse(ix - 3, iy, 6.5, 5, -0.3, 0, Math.PI * 2); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(ix + 3.5, iy + 1); ctx.lineTo(ix + 11, iy + 4); ctx.stroke();
     } else if (tool === 'cotton') {
-      ctx.lineWidth = 2.2;
-      ctx.beginPath(); ctx.moveTo(ix - 2, iy + 1); ctx.lineTo(ix + 11, iy - 6); ctx.stroke();
-      ctx.beginPath(); ctx.ellipse(ix - 5, iy + 2, 5.2, 4, -0.45, 0, Math.PI * 2); ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(ix - 2, iy + 1); ctx.lineTo(ix + 10, iy - 5); ctx.stroke();
+      ctx.beginPath(); ctx.ellipse(ix - 4.5, iy + 2, 4.8, 3.6, -0.45, 0, Math.PI * 2); ctx.fill();
     } else if (tool === 'pick') {
       ctx.lineWidth = 1.6;
-      ctx.beginPath(); ctx.moveTo(ix - 10, iy + 5); ctx.lineTo(ix + 9, iy - 6); ctx.stroke();
-      ctx.beginPath(); ctx.arc(ix + 10.5, iy - 7, 2.4, 0, Math.PI * 2); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(ix - 9, iy + 5); ctx.lineTo(ix + 8, iy - 5); ctx.stroke();
+      ctx.beginPath(); ctx.arc(ix + 9.5, iy - 6, 2.2, 0, Math.PI * 2); ctx.stroke();
+    } else if (tool === 'steam') {
+      ctx.lineWidth = 1.6;
+      roundRect(ctx, ix - 8, iy - 3, 10, 9, 3); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(ix + 4, iy - 2); ctx.lineTo(ix + 10, iy - 5);
+      ctx.moveTo(ix + 4, iy + 1); ctx.lineTo(ix + 11, iy + 1);
+      ctx.moveTo(ix + 4, iy + 4); ctx.lineTo(ix + 10, iy + 7); ctx.stroke();
+    } else if (tool === 'strip') {
+      ctx.lineWidth = 1.7;
+      roundRect(ctx, ix - 10, iy - 5, 20, 11, 4); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(ix - 4, iy); ctx.lineTo(ix + 4, iy); ctx.stroke();
+    } else if (tool === 'scrubber') {
+      ctx.lineWidth = 1.7;
+      roundRect(ctx, ix - 7, iy - 6, 14, 7, 2); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(ix, iy + 1); ctx.lineTo(ix, iy + 8); ctx.stroke();
+    } else if (tool === 'serum') {
+      ctx.lineWidth = 1.7;
+      ctx.beginPath(); ctx.moveTo(ix, iy - 8); ctx.quadraticCurveTo(ix + 6, iy + 1, ix, iy + 6);
+      ctx.quadraticCurveTo(ix - 6, iy + 1, ix, iy - 8); ctx.stroke();
+    } else if (tool === 'roller') {
+      ctx.lineWidth = 1.8;
+      roundRect(ctx, ix - 9, iy - 6, 18, 7, 3.5); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(ix, iy + 1); ctx.lineTo(ix, iy + 8); ctx.stroke();
     } else {
       ctx.lineWidth = 1.8;
-      ctx.beginPath(); ctx.moveTo(ix - 6, iy + 6); ctx.lineTo(ix + 4, iy - 7); ctx.stroke();
-      ctx.beginPath(); ctx.moveTo(ix - 3, iy + 7); ctx.lineTo(ix + 7, iy - 6); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(ix - 6, iy + 5); ctx.lineTo(ix + 3, iy - 6); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(ix - 3, iy + 6); ctx.lineTo(ix + 6, iy - 5); ctx.stroke();
     }
 
     var meta = TOOLS_META[tool];
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = on ? '#3a2117' : '#fff6ec';
-    ctx.font = '600 12.5px "PingFang SC","Microsoft YaHei",sans-serif';
-    ctx.fillText(meta.name, x + bw * 0.5, y + dy + 42);
-    ctx.fillStyle = on ? 'rgba(58,33,23,0.68)' : 'rgba(255,244,234,0.66)';
-    ctx.font = '10px "PingFang SC","Microsoft YaHei",sans-serif';
-    ctx.fillText(meta.sub, x + bw * 0.5, y + dy + 56);
+    ctx.font = '600 ' + (n >= 5 ? '11px' : '12px') + ' "PingFang SC","Microsoft YaHei",sans-serif';
+    ctx.fillText(meta.name, x + bw * 0.5, y + dy + 39);
+    ctx.fillStyle = on ? 'rgba(58,33,23,0.68)' : 'rgba(255,244,234,0.64)';
+    ctx.font = '9.5px "PingFang SC","Microsoft YaHei",sans-serif';
+    ctx.fillText(meta.sub, x + bw * 0.5, y + dy + 53);
     ctx.restore();
   }
+  ctx.restore();
 }
 
 function drawWashLayer() {
@@ -3486,33 +4027,73 @@ function drawTitle() {
 function drawResult() {
   var m = S.result, t = smoothstep(0, 1, S.resultT);
   ctx.save();
-  ctx.fillStyle = 'rgba(24,14,10,' + (0.68 * t).toFixed(3) + ')';
+  ctx.fillStyle = 'rgba(24,14,10,' + (0.72 * t).toFixed(3) + ')';
   ctx.fillRect(0, 0, W, H);
 
-  var cw = W - 48, cx0 = 24, ch = 468;
-  var cy0 = lerp(220, 178, t);
+  var cw = W - 44, cx0 = 22, ch = 592;
+  var cy0 = lerp(170, 118, t);
 
-  ctx.fillStyle = 'rgba(252,246,240,0.97)';
+  ctx.fillStyle = 'rgba(252,246,240,0.98)';
   roundRect(ctx, cx0, cy0, cw, ch, 26); ctx.fill();
 
   ctx.textAlign = 'center';
   ctx.fillStyle = '#3a2119';
-  ctx.font = '700 24px "PingFang SC","Microsoft YaHei",sans-serif';
-  ctx.fillText('护理完成', W * 0.5, cy0 + 50);
+  ctx.font = '700 22px "PingFang SC","Microsoft YaHei",sans-serif';
+  ctx.fillText('护理完成', W * 0.5, cy0 + 40);
 
-  // 三颗星
   var starStr = '';
   for (var s = 0; s < 3; s++) starStr += (s < m.stars ? '★ ' : '☆ ');
   ctx.fillStyle = '#e5a446';
-  ctx.font = '26px sans-serif';
-  ctx.fillText(starStr.trim(), W * 0.5, cy0 + 90);
+  ctx.font = '22px sans-serif';
+  ctx.fillText(starStr.trim(), W * 0.5, cy0 + 70);
 
-  // 洗脸徽章
-  ctx.fillStyle = 'rgba(98,176,138,0.14)';
-  roundRect(ctx, W * 0.5 - 88, cy0 + 106, 176, 26, 13); ctx.fill();
-  ctx.fillStyle = '#35785a';
-  ctx.font = '600 12px "PingFang SC","Microsoft YaHei",sans-serif';
-  ctx.fillText('✓ 洁面补水完成 · 毛孔清透', W * 0.5, cy0 + 123);
+  // 互动「护理前 vs 护理后」镜面左右滑动对比窗！
+  var cmpX = cx0 + 20, cmpY = cy0 + 84, cmpW = cw - 40, cmpH = 166;
+  S.ui.compareRect = { x: cmpX, y: cmpY, w: cmpW, h: cmpH };
+  var splitX = cmpX + cmpW * S.compareSplit;
+
+  ctx.save();
+  roundRect(ctx, cmpX, cmpY, cmpW, cmpH, 16);
+  ctx.clip();
+  // 右侧：护理后水润清透肌肤
+  if (afterCanvas.width) {
+    ctx.drawImage(afterCanvas, 0, 260 * DPR, W * DPR, 360 * DPR, cmpX, cmpY, cmpW, cmpH);
+  }
+  // 左侧：护理前原始患处肌肤
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(cmpX, cmpY, splitX - cmpX, cmpH);
+  ctx.clip();
+  if (beforeCanvas.width) {
+    ctx.drawImage(beforeCanvas, 0, 260 * DPR, W * DPR, 360 * DPR, cmpX, cmpY, cmpW, cmpH);
+  }
+  ctx.restore();
+
+  // 分割光带与圆形拖动把手
+  ctx.strokeStyle = 'rgba(255,250,242,0.92)';
+  ctx.lineWidth = 2.2;
+  ctx.beginPath(); ctx.moveTo(splitX, cmpY); ctx.lineTo(splitX, cmpY + cmpH); ctx.stroke();
+
+  ctx.fillStyle = '#fff8ee';
+  ctx.shadowColor = 'rgba(30,15,8,0.35)';
+  ctx.shadowBlur = 8;
+  ctx.beginPath(); ctx.arc(splitX, cmpY + cmpH * 0.5, 13, 0, Math.PI * 2); ctx.fill();
+  ctx.shadowBlur = 0;
+  ctx.fillStyle = '#5c3c2e';
+  ctx.font = '700 10px sans-serif';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('⇄', splitX, cmpY + cmpH * 0.5 + 0.5);
+
+  // 护理前 / 护理后 角落小标
+  ctx.textBaseline = 'alphabetic';
+  ctx.fillStyle = 'rgba(34,20,14,0.58)';
+  roundRect(ctx, cmpX + 8, cmpY + 8, 52, 20, 10); ctx.fill();
+  roundRect(ctx, cmpX + cmpW - 60, cmpY + 8, 52, 20, 10); ctx.fill();
+  ctx.fillStyle = '#fff6ec';
+  ctx.font = '600 10px "PingFang SC","Microsoft YaHei",sans-serif';
+  ctx.fillText('护理前', cmpX + 34, cmpY + 21);
+  ctx.fillText('护理后', cmpX + cmpW - 34, cmpY + 21);
+  ctx.restore();
 
   // 三项指标
   var rows = [
@@ -3521,54 +4102,54 @@ function drawResult() {
     { k: '男朋友心情', v: m.mood, c: '#e09a52' }
   ];
   for (var i = 0; i < rows.length; i++) {
-    var ry = cy0 + 166 + i * 56;
+    var ry = cy0 + 282 + i * 50;
     ctx.textAlign = 'left';
     ctx.fillStyle = '#4a2e23';
-    ctx.font = '600 13.5px "PingFang SC","Microsoft YaHei",sans-serif';
-    ctx.fillText(rows[i].k, cx0 + 26, ry);
+    ctx.font = '600 13px "PingFang SC","Microsoft YaHei",sans-serif';
+    ctx.fillText(rows[i].k, cx0 + 24, ry);
 
-    var bx = cx0 + 26, by = ry + 12, bw = cw - 98, bh = 10;
+    var bx = cx0 + 24, by = ry + 10, bw = cw - 94, bh = 9;
     ctx.fillStyle = 'rgba(58,33,25,0.09)';
-    roundRect(ctx, bx, by, bw, bh, 5); ctx.fill();
+    roundRect(ctx, bx, by, bw, bh, 4.5); ctx.fill();
     var vw = bw * (rows[i].v / 100) * t;
     if (vw > 1) {
       ctx.fillStyle = rows[i].c;
-      roundRect(ctx, bx, by, vw, bh, 5); ctx.fill();
+      roundRect(ctx, bx, by, vw, bh, 4.5); ctx.fill();
     }
     ctx.textAlign = 'right';
     ctx.fillStyle = '#3a2119';
-    ctx.font = '700 15px "PingFang SC","Microsoft YaHei",sans-serif';
-    ctx.fillText(Math.round(rows[i].v * t) + '%', cx0 + cw - 26, ry + 20);
+    ctx.font = '700 14.5px "PingFang SC","Microsoft YaHei",sans-serif';
+    ctx.fillText(Math.round(rows[i].v * t) + '%', cx0 + cw - 24, ry + 18);
   }
 
   // 男朋友结语气泡
   ctx.fillStyle = 'rgba(240,226,212,0.55)';
-  roundRect(ctx, cx0 + 22, cy0 + 324, cw - 44, 58, 14); ctx.fill();
+  roundRect(ctx, cx0 + 20, cy0 + 438, cw - 40, 58, 14); ctx.fill();
   ctx.textAlign = 'center';
   ctx.fillStyle = '#4d3024';
   ctx.font = '13px "PingFang SC","Microsoft YaHei",sans-serif';
-  wrapText(m.reaction, W * 0.5, cy0 + 347, cw - 72, 20);
+  wrapText(m.reaction, W * 0.5, cy0 + 462, cw - 68, 20);
 
   // 按钮
-  var by2 = cy0 + ch - 66;
+  var by2 = cy0 + ch - 64;
   var hasNext = S.level < LEVELS.length - 1;
-  var bNext = { x: cx0 + 22, y: by2, w: (cw - 56) * 0.58, h: 46 };
-  var bHome = { x: bNext.x + bNext.w + 12, y: by2, w: (cw - 56) * 0.42, h: 46 };
+  var bNext = { x: cx0 + 20, y: by2, w: (cw - 52) * 0.58, h: 44 };
+  var bHome = { x: bNext.x + bNext.w + 12, y: by2, w: (cw - 52) * 0.42, h: 44 };
   S.ui.resultNext = bNext;
   S.ui.resultHome = bHome;
   S.ui.resultReplay = null;
 
   ctx.fillStyle = '#efc086';
-  roundRect(ctx, bNext.x, bNext.y, bNext.w, bNext.h, 23); ctx.fill();
+  roundRect(ctx, bNext.x, bNext.y, bNext.w, bNext.h, 22); ctx.fill();
   ctx.fillStyle = '#3a2119';
   ctx.font = '600 15px "PingFang SC","Microsoft YaHei",sans-serif';
-  ctx.fillText(hasNext ? '下一关护理' : '再护理一遍', bNext.x + bNext.w * 0.5, bNext.y + 28);
+  ctx.fillText(hasNext ? '下一关护理' : '再护理一遍', bNext.x + bNext.w * 0.5, bNext.y + 27);
 
   ctx.strokeStyle = 'rgba(58,33,25,0.28)';
   ctx.lineWidth = 1.4;
-  roundRect(ctx, bHome.x, bHome.y, bHome.w, bHome.h, 23); ctx.stroke();
+  roundRect(ctx, bHome.x, bHome.y, bHome.w, bHome.h, 22); ctx.stroke();
   ctx.fillStyle = '#5c3c2e';
-  ctx.fillText('选关目录', bHome.x + bHome.w * 0.5, bHome.y + 28);
+  ctx.fillText('选关目录', bHome.x + bHome.w * 0.5, bHome.y + 27);
 
   ctx.restore();
 }
