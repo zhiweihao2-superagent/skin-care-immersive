@@ -101,12 +101,24 @@ function vibrate(pat) {
 function loadSave() {
   try {
     var raw = localStorage.getItem(STORAGE_KEY);
-    var d = raw ? JSON.parse(raw) : { stars: {}, best: {}, endlessCount: 0 };
+    var d = raw ? JSON.parse(raw) : { stars: {}, best: {}, endlessCount: 0, perfectTypes: {} };
     if (!d.stars) d.stars = {};
     if (!d.best) d.best = {};
     if (!d.endlessCount) d.endlessCount = 0;
+    if (!d.perfectTypes) d.perfectTypes = {};
     return d;
-  } catch (e) { return { stars: {}, best: {}, endlessCount: 0 }; }
+  } catch (e) { return { stars: {}, best: {}, endlessCount: 0, perfectTypes: {} }; }
+}
+function savePerfectTrophy(type) {
+  try {
+    var d = loadSave();
+    d.perfectTypes[type] = (d.perfectTypes[type] || 0) + 1;
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(d));
+  } catch (e) {}
+}
+function getPerfectCollectionCount(save) {
+  if (!save || !save.perfectTypes) return 0;
+  return Object.keys(save.perfectTypes).length;
 }
 function saveProgress(levelId, stars, score) {
   try {
@@ -339,6 +351,50 @@ var Audio = (function () {
       playTone(190, 120, 0.12, 0.09, 'triangle');
       playNoise(0.06, 550, 1.2, 0.10, 'lowpass');
       vibrate([10, 25, 10]);
+    },
+    yelp: function () {
+      // 客户疼痛吸气惊呼声（“嘶—啊！” 共振峰合成）
+      playNoise(0.08, 3400, 2.4, 0.14, 'bandpass');
+      var c = ensure(); if (!c) return;
+      var now = c.currentTime + 0.04;
+      var osc = c.createOscillator();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(310, now);
+      osc.frequency.exponentialRampToValueAtTime(490, now + 0.09);
+      osc.frequency.exponentialRampToValueAtTime(270, now + 0.24);
+      var f1 = c.createBiquadFilter();
+      f1.type = 'bandpass'; f1.frequency.setValueAtTime(980, now); f1.Q.setValueAtTime(3.2, now);
+      var g = c.createGain();
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.linearRampToValueAtTime(0.13, now + 0.03);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.25);
+      osc.connect(f1); f1.connect(g); g.connect(c.destination);
+      osc.start(now); osc.stop(now + 0.27);
+      vibrate([16, 22, 18]);
+    },
+    grunt: function () {
+      // 客户不满的鼻音冷哼声（“哼！”）
+      playNoise(0.07, 1450, 1.8, 0.09, 'bandpass');
+      var c = ensure(); if (!c) return;
+      var now = c.currentTime;
+      var osc = c.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(225, now);
+      osc.frequency.exponentialRampToValueAtTime(132, now + 0.19);
+      var f1 = c.createBiquadFilter();
+      f1.type = 'bandpass'; f1.frequency.setValueAtTime(520, now); f1.Q.setValueAtTime(2.6, now);
+      var g = c.createGain();
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.linearRampToValueAtTime(0.15, now + 0.025);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.20);
+      osc.connect(f1); f1.connect(g); g.connect(c.destination);
+      osc.start(now); osc.stop(now + 0.22);
+      vibrate([12, 18]);
+    },
+    blissHum: function () {
+      // 完整温柔清理后的舒坦轻哼（“嗯～”）
+      playTone(330, 415, 0.22, 0.055, 'sine', 0.04);
+      playTone(660, 830, 0.20, 0.022, 'sine', 0.05);
     },
     slip: function () {
       playTone(340, 180, 0.08, 0.06, 'sine');
@@ -1564,6 +1620,10 @@ function resetLevel(li) {
   setBfReaction('calm', L.introLine, 4.0);
 }
 
+function getLiveComfort() {
+  return clamp(100 - S.rough * 7 - S.wrong * 5 - S.reverses * 5 - (S.wash ? S.wash.over * 5 : 0) + (S.washDone ? 6 : 0) + S.repairBonus * 4, 40, 100);
+}
+
 function completeTarget(idx) {
   var h = S.hairs[idx];
   if (h.done) return;
@@ -1575,13 +1635,28 @@ function completeTarget(idx) {
   S.holding = -1;
   S.plucks++;
   S.shakeAmt = 3.2;
+
+  var intact = (h.damage || 0) < 1;
+  h.intact = intact;
+  if (intact) {
+    savePerfectTrophy(h.type);
+    Audio.blissHum();
+  } else {
+    Audio.grunt();
+  }
   S.trophies.push({
     type: h.type,
     state: h.state || '',
     coilStyle: h.coilStyle || 'spiral',
     grade: h.grade || '',
-    size: h.size || 10
+    size: h.size || 10,
+    intact: intact
   });
+  if (intact) {
+    spawnFloat(h.x, h.y - 46, '✨ 完美完整！', '#ffe89e');
+  } else {
+    spawnFloat(h.x, h.y - 46, '💔 动作太猛，扯断了…', '#ffad96');
+  }
 
   if (h.type === 'blackhead') {
     Audio.pop();
@@ -1706,25 +1781,29 @@ function engageTarget(idx, p) {
       h._wrongAt = S.t;
       h.wrongNotified = true;
       S.wrong++;
+      h.damage = (h.damage || 0) + 0.6;
       h.red = Math.min(1, h.red + 0.55);
       h.shake = 0.8;
       S.pulseTool = needTool;
       S.pulseT = 2.8;
-      Audio.wince();
       var tipMsg = '换「' + TOOLS_META[needTool].name + '」试试';
       if ((h.type === 'blackhead' && h.fused && !h.soft) || (h.type === 'giant_blackhead' && !h.soft)) {
         S.chips++;
-        tipMsg = '先用热喷雾或棉签软化';
-        setBfReaction('wince', '嘶…角质太硬了，先去「准备软化」热喷或敷软吧！', 2.6);
+        Audio.yelp();
+        tipMsg = '先用热喷雾软化';
+        setBfReaction('wince', '嘶啊！太硬了硬拔会断的，先用热喷雾软化吧！', 2.6);
       } else if (h.type === 'dryskin' && !h.soft) {
-        tipMsg = '先用热喷雾/棉签润软';
-        setBfReaction('wince', '嘶…太干了硬撕会流血的，先润软再撕！', 2.6);
+        Audio.yelp();
+        tipMsg = '先用热喷雾润软';
+        setBfReaction('wince', '嘶痛！太干了硬撕会扯碎流血的，先润软再撕！', 2.6);
       } else if ((h.type === 'underhair' || h.type === 'milia') && h.open < 1) {
         S.pokes++;
+        Audio.grunt();
         tipMsg = '先用挑针刺破表皮';
-        setBfReaction('wince', '包在表皮底下出不来，先用挑针轻轻刺破一个小口～', 2.6);
+        setBfReaction('wince', '哼…包在皮下出不来，先用挑针轻轻刺破一个小口～', 2.6);
       } else {
-        setBfReaction('wince', '这个该换「' + TOOLS_META[needTool].name + '」哦～', 2.4);
+        Audio.grunt();
+        setBfReaction('wince', '哼，用错工具啦，该换「' + TOOLS_META[needTool].name + '」哦～', 2.4);
       }
       spawnFloat(h.x, h.y - 26, tipMsg, '#ffd9b3');
     }
@@ -1980,11 +2059,12 @@ function onMove(p) {
   if (h.v > F.high) {
     if (!h.overStreak) {
       h.overStreak = true;
+      h.damage = (h.damage || 0) + 1.0;
       h.red = Math.min(1, h.red + 0.65);
       S.rough++;
-      Audio.wince();
-      setBfReaction('wince', '嘶——太快啦，轻一点点！', 2.0);
-      spawnFloat(h.x, h.y - 24, '慢一点', '#ffb8a6');
+      Audio.yelp();
+      setBfReaction('wince', '嘶啊！太猛了会扯断的，轻一点点！', 2.2);
+      spawnFloat(h.x, h.y - 24, '太猛啦 -舒适度', '#ffb8a6');
     }
   } else if (h.v < F.high * 0.72) {
     h.overStreak = false;
@@ -2315,10 +2395,11 @@ function onMove(p) {
   if ((h.type === 'hair' || h.type === 'underhair') && align < REVERSE_DOT && d >= 6 && (S.t * 1000 - (h._revAt || -9999)) > REVERSE_COOLDOWN) {
     h._revAt = S.t * 1000;
     S.reverses++;
+    h.damage = (h.damage || 0) + 0.7;
     h.p = Math.max(h.type === 'underhair' ? 0.4 : 0, h.p - REVERSE_PENALTY);
     h.shake = 0.9;
-    Audio.slip();
-    setBfReaction('wince', '反方向拉会有点痛，顺着箭头拉哦～', 2.0);
+    Audio.grunt();
+    setBfReaction('wince', '哼…逆着毛流拉好痛，顺着箭头慢慢拉哦！', 2.2);
     return;
   }
 
@@ -2531,18 +2612,23 @@ function updateWash(dt) {
    ========================================================================== */
 function finishToResult() {
   captureSnapshot(afterCanvas, false);
-  var clean = 100;
-  var comfort = clamp(100 - S.rough * 5 - S.wrong * 4 - S.reverses * 3 - (S.wash ? S.wash.over * 4 : 0) + (S.washDone ? 10 : 0) + S.repairBonus * 4, 55, 100);
-  var mood = clamp(Math.round(clean * 0.45 + comfort * 0.55), 60, 100);
-  var stars = mood >= 92 ? 3 : (mood >= 78 ? 2 : 1);
+  var totalT = (S.trophies && S.trophies.length) ? S.trophies.length : 1;
+  var intactCnt = 0;
+  for (var ti = 0; ti < (S.trophies ? S.trophies.length : 0); ti++) {
+    if (S.trophies[ti].intact !== false) intactCnt++;
+  }
+  var intactPct = S.trophies && S.trophies.length ? Math.round((intactCnt / totalT) * 100) : 100;
+  var comfort = getLiveComfort();
+  var mood = clamp(Math.round(intactPct * 0.40 + comfort * 0.60), 50, 100);
+  var stars = mood >= 90 ? 3 : (mood >= 74 ? 2 : 1);
 
   var reaction = stars === 3
-    ? '「手感太温柔了！照镜子感觉整张脸都在发光，谢谢你～」'
+    ? '「手法太温柔了！每颗都完整清出还不痛，照镜子整张脸都在发光～」'
     : (stars === 2
-      ? '「清理得很干净！中间有一两下稍微有点酸爽，但现在超舒服～」'
-      : '「虽然有点痛，但看在这么干净的份上，原谅你啦！」');
+      ? '「清理得很干净！中间有一两下有点酸爽，下次再轻一点就能拿满分啦～」'
+      : '「嘶…刚才有几下扯得有点痛、还扯断了，下次一定要温柔一点哦！」');
 
-  S.result = { clean: clean, comfort: comfort, mood: mood, stars: stars, reaction: reaction };
+  S.result = { clean: intactPct, comfort: comfort, mood: mood, stars: stars, intactCnt: intactCnt, totalCnt: totalT, reaction: reaction };
   S.resultT = 0;
   S.compareSplit = 0.5;
   S.phase = 'result';
@@ -4056,6 +4142,36 @@ function drawHUD() {
   // 男朋友实时反应胶囊
   drawBoyfriendPill();
 
+  // 实时「客户舒适度 & 星级预期条」：温柔清理保持 ★★★，粗暴拉扯立刻肉眼可见掉舒适度
+  if (S.phase === 'play') {
+    ctx.save();
+    var cVal = getLiveComfort();
+    var cNorm = clamp(cVal / 100, 0, 1);
+    var cStars = cVal >= 90 ? '★★★' : (cVal >= 74 ? '★★☆' : '★☆☆');
+    var cx = 22, cy = 128, cw = W - 44, ch = 22;
+    ctx.fillStyle = 'rgba(38,22,16,0.44)';
+    roundRect(ctx, cx, cy, cw, ch, 11); ctx.fill();
+
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = 'rgba(255,240,226,0.86)';
+    ctx.font = '600 10px "PingFang SC","Microsoft YaHei",sans-serif';
+    ctx.fillText('客户舒适度', cx + 10, cy + 11.5);
+
+    var barX = cx + 68, barY = cy + 8, barW = cw - 126, barH = 6;
+    ctx.fillStyle = 'rgba(255,244,234,0.16)';
+    roundRect(ctx, barX, barY, barW, barH, 3); ctx.fill();
+    var barCol = cVal >= 90 ? '#8ef0c4' : (cVal >= 74 ? '#f6cf86' : '#f28b78');
+    ctx.fillStyle = barCol;
+    roundRect(ctx, barX, barY, Math.max(4, barW * cNorm), barH, 3); ctx.fill();
+
+    ctx.textAlign = 'right';
+    ctx.fillStyle = cVal >= 90 ? '#ffe59c' : (cVal >= 74 ? '#f6cf86' : '#ff9e8a');
+    ctx.font = '600 10.5px sans-serif';
+    ctx.fillText(cStars, cx + cw - 10, cy + 11.5);
+    ctx.restore();
+  }
+
   // 洗脸阶段的洁净度柔和进度条
   if (S.phase === 'wash' && S.wash) {
     ctx.save();
@@ -4404,10 +4520,11 @@ function drawTitle() {
     : (nextIdx > 0 ? ('继续第 ' + LEVELS[nextIdx].id + ' 关护理') : '🎲 接诊随机客人');
   ctx.fillText(mainBtnLabel, W * 0.5, by + 30);
 
-  // 选关标题
-  ctx.fillStyle = 'rgba(255,232,214,0.54)';
-  ctx.font = '11.5px "PingFang SC","Microsoft YaHei",sans-serif';
-  ctx.fillText('逐关通关解锁 · 已完成 ' + clearedCnt + ' / ' + LEVELS.length + ' 关', W * 0.5, 256);
+  // 选关标题 + 完美完整标本收集进度
+  var perfCnt = getPerfectCollectionCount(save);
+  ctx.fillStyle = 'rgba(255,232,214,0.58)';
+  ctx.font = '11px "PingFang SC","Microsoft YaHei",sans-serif';
+  ctx.fillText('逐关解锁 ' + clearedCnt + '/' + LEVELS.length + ' · 🏆 完美完整标本 ' + perfCnt + '/9', W * 0.5, 256);
 
   // 8 关精美选关卡片（2列×4行，带解锁锁态、待挑战高亮、星级、工具数）
   S.ui.titleLevels = [];
@@ -4597,11 +4714,13 @@ function drawTrophyTray(tx, ty, tw, th, animT) {
 
   // 左上角极简标签
   var items = S.trophies || [];
+  var intactTotal = 0;
+  for (var ic = 0; ic < items.length; ic++) if (items[ic].intact !== false) intactTotal++;
   ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
   ctx.fillStyle = '#8b6856';
   ctx.font = '600 10.5px "PingFang SC","Microsoft YaHei",sans-serif';
-  ctx.fillText('🫧 白瓷战利品盘 · 共清出 ' + items.length + ' 件', tx + 14, ty + 19);
+  ctx.fillText('🫧 白瓷战利品盘 · 完整 ' + intactTotal + '/' + items.length + ' 件', tx + 14, ty + 19);
 
   if (!items.length) {
     ctx.textAlign = 'center';
@@ -4614,10 +4733,11 @@ function drawTrophyTray(tx, ty, tw, th, animT) {
 
   var n = Math.min(items.length, 7);
   var slotW = (tw - 28) / n;
-  var cy = ty + 58;
+  var cy = ty + 55;
 
   for (var i = 0; i < n; i++) {
     var it = items[i];
+    var isIntact = it.intact !== false;
     var cx = tx + 14 + slotW * (i + 0.5);
     var pop = clamp((animT - i * 0.08) * 2.2, 0, 1);
     if (pop <= 0) continue;
@@ -4626,11 +4746,34 @@ function drawTrophyTray(tx, ty, tw, th, animT) {
     ctx.translate(cx, cy);
     ctx.scale(pop, pop);
 
+    // 完整标本：柔和暖金光晕；残缺标本：淡灰底
+    if (isIntact) {
+      var halo = ctx.createRadialGradient(0, 0, 2, 0, 0, 18);
+      halo.addColorStop(0, 'rgba(248,214,132,0.34)');
+      halo.addColorStop(1, 'rgba(248,214,132,0)');
+      ctx.fillStyle = halo;
+      ctx.beginPath(); ctx.arc(0, 0, 18, 0, Math.PI * 2); ctx.fill();
+    }
+
     // 柔和托盘投影
     ctx.fillStyle = 'rgba(110,76,56,0.12)';
     ctx.beginPath(); ctx.ellipse(0, 12, 11, 3.5, 0, 0, Math.PI * 2); ctx.fill();
 
-    if (it.type === 'underhair') {
+    if (!isIntact) {
+      // 暴力清理导致的「断裂/碎裂残缺」造型
+      ctx.strokeStyle = '#6c5246';
+      ctx.fillStyle = '#c8ae88';
+      ctx.lineWidth = 1.6;
+      ctx.lineCap = 'round';
+      if (it.type === 'hair' || it.type === 'underhair') {
+        // 扯断的两截短毛
+        ctx.beginPath(); ctx.moveTo(-10, 5); ctx.lineTo(-2, -1); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(3, 4); ctx.lineTo(10, -4); ctx.stroke();
+      } else {
+        // 碎裂的残块
+        ctx.beginPath(); ctx.arc(-4, 2, 3.4, 0, Math.PI * 2); ctx.arc(4, -2, 2.8, 0, Math.PI * 2); ctx.arc(2, 5, 2.2, 0, Math.PI * 2); ctx.fill();
+      }
+    } else if (it.type === 'underhair') {
       // 蜷曲皮下卷毛
       ctx.strokeStyle = '#33221a';
       ctx.lineWidth = 1.8;
@@ -4668,7 +4811,6 @@ function drawTrophyTray(tx, ty, tw, th, animT) {
       ctx.arc(2.2, -5.5, big ? 4.2 : 3.2, 0, Math.PI * 2);
       ctx.fill();
     } else if (it.type === 'pimple') {
-      // 痘根小乳白珠 / 舒缓绿叶
       if (it.state === 'inflamed') {
         ctx.fillStyle = '#7cdbb8';
         ctx.beginPath(); ctx.ellipse(0, 0, 7, 4.5, -0.4, 0, Math.PI * 2); ctx.fill();
@@ -4681,7 +4823,6 @@ function drawTrophyTray(tx, ty, tw, th, animT) {
         ctx.beginPath(); ctx.arc(-2, -2, 2, 0, Math.PI * 2); ctx.fill();
       }
     } else if (it.type === 'milia') {
-      // 晶莹纯白脂肪粒珠
       ctx.fillStyle = '#ffffff';
       ctx.strokeStyle = '#d6c8bc';
       ctx.lineWidth = 1;
@@ -4689,7 +4830,6 @@ function drawTrophyTray(tx, ty, tw, th, animT) {
       ctx.fillStyle = 'rgba(255,255,255,0.9)';
       ctx.beginPath(); ctx.arc(-1.8, -1.8, 1.8, 0, Math.PI * 2); ctx.fill();
     } else if (it.type === 'pore_cluster') {
-      // 粘满一排黑头尖刺的迷你卷曲鼻贴！
       ctx.fillStyle = '#f6efe5';
       ctx.strokeStyle = '#cabaa8';
       ctx.lineWidth = 1;
@@ -4701,7 +4841,6 @@ function drawTrophyTray(tx, ty, tw, th, animT) {
         ctx.beginPath(); ctx.arc(sp, 1.5, 1.4, 0, Math.PI * 2); ctx.fill();
       }
     } else if (it.type === 'dryskin') {
-      // 半透明卷曲死皮片
       ctx.fillStyle = 'rgba(246,236,224,0.92)';
       ctx.strokeStyle = '#cfbda8';
       ctx.lineWidth = 1;
@@ -4709,10 +4848,15 @@ function drawTrophyTray(tx, ty, tw, th, animT) {
       ctx.moveTo(-8, 4); ctx.quadraticCurveTo(0, -10, 9, -2); ctx.quadraticCurveTo(3, 8, -8, 4);
       ctx.fill(); ctx.stroke();
     } else {
-      // 铲皮机清理出的油脂白头团
       ctx.fillStyle = '#f2e4c4';
       ctx.beginPath(); ctx.arc(-3, 1, 4, 0, Math.PI * 2); ctx.arc(3, -1, 4.5, 0, Math.PI * 2); ctx.arc(0, 4, 3.2, 0, Math.PI * 2); ctx.fill();
     }
+
+    // 底部极简完整度小徽标（金「完」/ 橘「断」）
+    ctx.fillStyle = isIntact ? '#e8aa46' : '#d67862';
+    ctx.font = '700 8.5px "PingFang SC","Microsoft YaHei",sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(isIntact ? '完' : '断', 0, 27);
     ctx.restore();
   }
   ctx.restore();
@@ -4790,9 +4934,9 @@ function drawResult() {
 
   // 三项指标
   var rows = [
-    { k: '清理完成度', v: m.clean, c: '#65b38c' },
-    { k: '皮肤舒适度', v: m.comfort, c: '#669cc2' },
-    { k: '男朋友心情', v: m.mood, c: '#e09a52' }
+    { k: '标本完整度', v: m.clean, c: '#65b38c' },
+    { k: '客户舒适度', v: m.comfort, c: '#669cc2' },
+    { k: '综合满意度', v: m.mood, c: '#e09a52' }
   ];
   for (var i = 0; i < rows.length; i++) {
     var ry = cy0 + 356 + i * 42;
