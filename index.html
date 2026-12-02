@@ -120,6 +120,27 @@ function saveProgress(levelId, stars, score) {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(d));
   } catch (e) {}
 }
+function isLevelUnlocked(idx, save) {
+  if (idx <= 0) return true;
+  var prev = LEVELS[idx - 1];
+  return !!(prev && save && save.stars && (save.stars[prev.id] || 0) > 0);
+}
+function getClearedCount(save) {
+  var c = 0;
+  for (var i = 0; i < LEVELS.length; i++) {
+    if (save && save.stars && (save.stars[LEVELS[i].id] || 0) > 0) c++;
+  }
+  return c;
+}
+function isEndlessUnlocked(save) {
+  return getClearedCount(save) >= LEVELS.length;
+}
+function getNextPlayableLevel(save) {
+  for (var i = 0; i < LEVELS.length; i++) {
+    if (!save || !save.stars || !(save.stars[LEVELS[i].id] || 0)) return i;
+  }
+  return -1;
+}
 
 /* ============================================================================
    1. Web Audio API 程序化 ASMR 音效引擎
@@ -1726,14 +1747,23 @@ function onDown(p) {
   S.pointer.seen = true;
 
   if (S.phase === 'title') {
+    var save = loadSave();
     if (hitRect(p, S.ui.titlePlay)) {
       Audio.tap();
-      startLevel(0);
+      var nxt = getNextPlayableLevel(save);
+      if (nxt >= 0) startLevel(nxt);
+      else startEndlessLevel();
       return;
     }
     if (S.ui.titleEndless && hitRect(p, S.ui.titleEndless)) {
-      Audio.tap();
-      startEndlessLevel();
+      if (isEndlessUnlocked(save)) {
+        Audio.tap();
+        startEndlessLevel();
+      } else {
+        Audio.wince();
+        S.titleToast = '🔒 通关全部 8 关后解锁无尽盲盒（当前 ' + getClearedCount(save) + '/8）';
+        S.titleToastT = 2.4;
+      }
       return;
     }
     if (S.ui.titleAmbient && hitRect(p, S.ui.titleAmbient)) {
@@ -1742,8 +1772,15 @@ function onDown(p) {
     }
     for (var i = 0; i < S.ui.titleLevels.length; i++) {
       if (hitRect(p, S.ui.titleLevels[i])) {
-        Audio.tap();
-        startLevel(S.ui.titleLevels[i].idx);
+        var idx = S.ui.titleLevels[i].idx;
+        if (isLevelUnlocked(idx, save)) {
+          Audio.tap();
+          startLevel(idx);
+        } else {
+          Audio.wince();
+          S.titleToast = '🔒 请先通关第 ' + LEVELS[idx - 1].id + ' 关，再解锁本关哦～';
+          S.titleToastT = 2.2;
+        }
         return;
       }
     }
@@ -1758,8 +1795,8 @@ function onDown(p) {
     }
     if (hitRect(p, S.ui.resultNext)) {
       Audio.tap();
-      if (S.customLevel) startEndlessLevel();
-      else startLevel(S.level < LEVELS.length - 1 ? S.level + 1 : 0);
+      if (S.customLevel || S.level >= LEVELS.length - 1) startEndlessLevel();
+      else startLevel(S.level + 1);
       return;
     }
     if (hitRect(p, S.ui.resultReplay)) {
@@ -4356,16 +4393,23 @@ function drawTitle() {
   roundRect(ctx, bx, by, bw, bh, 24); ctx.fill();
   ctx.restore();
 
+  var nextIdx = getNextPlayableLevel(save);
+  var clearedCnt = getClearedCount(save);
+  var endlessOpen = isEndlessUnlocked(save);
+
   ctx.fillStyle = '#382016';
   ctx.font = '600 16px "PingFang SC","Microsoft YaHei",sans-serif';
-  ctx.fillText('开始今日护理', W * 0.5, by + 30);
+  var mainBtnLabel = nextIdx === 0
+    ? '开始第 1 关护理'
+    : (nextIdx > 0 ? ('继续第 ' + LEVELS[nextIdx].id + ' 关护理') : '🎲 接诊随机客人');
+  ctx.fillText(mainBtnLabel, W * 0.5, by + 30);
 
   // 选关标题
   ctx.fillStyle = 'rgba(255,232,214,0.54)';
   ctx.font = '11.5px "PingFang SC","Microsoft YaHei",sans-serif';
-  ctx.fillText('1–6 关逐件学工具 · 7–8 关综合实战', W * 0.5, 256);
+  ctx.fillText('逐关通关解锁 · 已完成 ' + clearedCnt + ' / ' + LEVELS.length + ' 关', W * 0.5, 256);
 
-  // 8 关精美选关卡片（2列×4行，带部位、星级、工具数）
+  // 8 关精美选关卡片（2列×4行，带解锁锁态、待挑战高亮、星级、工具数）
   S.ui.titleLevels = [];
   var cols = 2, cardW = 164, cardH = 74, gapX = 12, gapY = 9;
   var totalW = cardW * 2 + gapX;
@@ -4379,17 +4423,54 @@ function drawTitle() {
     var cy = startY + row * (cardH + gapY);
     S.ui.titleLevels.push({ x: cx, y: cy, w: cardW, h: cardH, idx: i });
 
+    var unlocked = isLevelUnlocked(i, save);
+    var isCurrent = i === nextIdx;
     var isCombo = L.id >= 7;
-    ctx.fillStyle = isCombo ? 'rgba(248,214,166,0.11)' : 'rgba(255,244,234,0.075)';
+
+    if (!unlocked) {
+      ctx.fillStyle = 'rgba(255,244,234,0.032)';
+      roundRect(ctx, cx, cy, cardW, cardH, 14); ctx.fill();
+      ctx.strokeStyle = 'rgba(255,236,218,0.08)';
+      ctx.lineWidth = 1;
+      roundRect(ctx, cx, cy, cardW, cardH, 14); ctx.stroke();
+
+      ctx.textAlign = 'left';
+      ctx.fillStyle = 'rgba(255,232,214,0.30)';
+      ctx.font = '600 10px "PingFang SC","Microsoft YaHei",sans-serif';
+      ctx.fillText('0' + L.id + ' · ' + L.areaTag, cx + 11, cy + 18);
+
+      ctx.fillStyle = 'rgba(255,240,226,0.40)';
+      ctx.font = '600 14px "PingFang SC","Microsoft YaHei",sans-serif';
+      ctx.fillText('🔒 ' + L.name, cx + 11, cy + 40);
+
+      ctx.fillStyle = 'rgba(255,232,214,0.28)';
+      ctx.font = '10px "PingFang SC","Microsoft YaHei",sans-serif';
+      ctx.fillText('通关第 ' + LEVELS[i - 1].id + ' 关解锁', cx + 11, cy + 60);
+      continue;
+    }
+
+    ctx.fillStyle = isCurrent
+      ? 'rgba(250,218,168,0.16)'
+      : (isCombo ? 'rgba(248,214,166,0.11)' : 'rgba(255,244,234,0.08)');
     roundRect(ctx, cx, cy, cardW, cardH, 14); ctx.fill();
-    ctx.strokeStyle = isCombo ? 'rgba(248,214,166,0.30)' : 'rgba(255,236,218,0.16)';
-    ctx.lineWidth = 1;
+    ctx.strokeStyle = isCurrent
+      ? 'rgba(250,218,162,0.68)'
+      : (isCombo ? 'rgba(248,214,166,0.30)' : 'rgba(255,236,218,0.18)');
+    ctx.lineWidth = isCurrent ? 1.5 : 1;
     roundRect(ctx, cx, cy, cardW, cardH, 14); ctx.stroke();
 
     ctx.textAlign = 'left';
-    ctx.fillStyle = isCombo ? 'rgba(252,220,168,0.90)' : 'rgba(247,214,166,0.72)';
+    ctx.fillStyle = isCurrent ? '#fde0aa' : (isCombo ? 'rgba(252,220,168,0.90)' : 'rgba(247,214,166,0.72)');
     ctx.font = '600 10px "PingFang SC","Microsoft YaHei",sans-serif';
     ctx.fillText('0' + L.id + ' · ' + L.areaTag, cx + 11, cy + 18);
+
+    if (isCurrent) {
+      ctx.textAlign = 'right';
+      ctx.fillStyle = '#fae0a8';
+      ctx.font = '700 9.5px "PingFang SC","Microsoft YaHei",sans-serif';
+      ctx.fillText('待挑战', cx + cardW - 11, cy + 18);
+      ctx.textAlign = 'left';
+    }
 
     ctx.fillStyle = '#fff4e8';
     ctx.font = '600 14.5px "PingFang SC","Microsoft YaHei",sans-serif';
@@ -4409,30 +4490,51 @@ function drawTitle() {
     ctx.fillText(L.tools.length + '具 · ' + L.targets.length + '处', cx + cardW - 11, cy + 59);
   }
 
-  // 无尽随机客人盲盒卡片
+  // 无尽随机客人盲盒卡片（通关全部 8 关后解锁！）
   var ex = startX, ey = startY + 4 * cardH + 3 * gapY + 14, ew = totalW, eh = 56;
   S.ui.titleEndless = { x: ex, y: ey, w: ew, h: eh };
-  var eg = ctx.createLinearGradient(ex, ey, ex + ew, ey + eh);
-  eg.addColorStop(0, 'rgba(130,235,192,0.18)');
-  eg.addColorStop(1, 'rgba(246,207,134,0.16)');
-  ctx.fillStyle = eg;
-  roundRect(ctx, ex, ey, ew, eh, 16); ctx.fill();
-  ctx.strokeStyle = 'rgba(146,238,198,0.46)';
-  ctx.lineWidth = 1.2;
-  roundRect(ctx, ex, ey, ew, eh, 16); ctx.stroke();
+  if (endlessOpen) {
+    var eg = ctx.createLinearGradient(ex, ey, ex + ew, ey + eh);
+    eg.addColorStop(0, 'rgba(130,235,192,0.20)');
+    eg.addColorStop(1, 'rgba(246,207,134,0.18)');
+    ctx.fillStyle = eg;
+    roundRect(ctx, ex, ey, ew, eh, 16); ctx.fill();
+    ctx.strokeStyle = 'rgba(146,238,198,0.52)';
+    ctx.lineWidth = 1.3;
+    roundRect(ctx, ex, ey, ew, eh, 16); ctx.stroke();
 
-  ctx.textAlign = 'left';
-  ctx.fillStyle = '#aef6da';
-  ctx.font = '700 14.5px "PingFang SC","Microsoft YaHei",sans-serif';
-  ctx.fillText('🎲 随机棘手客人 · 无尽盲盒', ex + 16, ey + 24);
-  ctx.fillStyle = 'rgba(255,240,226,0.68)';
-  ctx.font = '11px "PingFang SC","Microsoft YaHei",sans-serif';
-  ctx.fillText('随机部位 + 5~7 处棘手皮肤问题组合', ex + 16, ey + 43);
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#aef6da';
+    ctx.font = '700 14.5px "PingFang SC","Microsoft YaHei",sans-serif';
+    ctx.fillText('🎲 随机棘手客人 · 无尽盲盒', ex + 16, ey + 24);
+    ctx.fillStyle = 'rgba(255,240,226,0.72)';
+    ctx.font = '11px "PingFang SC","Microsoft YaHei",sans-serif';
+    ctx.fillText('随机部位 + 5~7 处棘手皮肤问题组合', ex + 16, ey + 43);
 
-  ctx.textAlign = 'right';
-  ctx.fillStyle = 'rgba(174,246,218,0.88)';
-  ctx.font = '600 11px "PingFang SC","Microsoft YaHei",sans-serif';
-  ctx.fillText(save.endlessCount ? ('已接待 ' + save.endlessCount + ' 位 ›') : '随时开诊 ›', ex + ew - 14, ey + 32);
+    ctx.textAlign = 'right';
+    ctx.fillStyle = 'rgba(174,246,218,0.92)';
+    ctx.font = '600 11px "PingFang SC","Microsoft YaHei",sans-serif';
+    ctx.fillText(save.endlessCount ? ('已接待 ' + save.endlessCount + ' 位 ›') : '已解锁 · 开诊 ›', ex + ew - 14, ey + 32);
+  } else {
+    ctx.fillStyle = 'rgba(255,244,234,0.035)';
+    roundRect(ctx, ex, ey, ew, eh, 16); ctx.fill();
+    ctx.strokeStyle = 'rgba(255,236,218,0.11)';
+    ctx.lineWidth = 1;
+    roundRect(ctx, ex, ey, ew, eh, 16); ctx.stroke();
+
+    ctx.textAlign = 'left';
+    ctx.fillStyle = 'rgba(255,236,218,0.44)';
+    ctx.font = '700 14px "PingFang SC","Microsoft YaHei",sans-serif';
+    ctx.fillText('🔒 随机棘手客人 · 无尽盲盒', ex + 16, ey + 24);
+    ctx.fillStyle = 'rgba(255,232,214,0.32)';
+    ctx.font = '11px "PingFang SC","Microsoft YaHei",sans-serif';
+    ctx.fillText('通关全部 8 关体验关后自动解锁', ex + 16, ey + 43);
+
+    ctx.textAlign = 'right';
+    ctx.fillStyle = 'rgba(246,207,134,0.52)';
+    ctx.font = '600 11px "PingFang SC","Microsoft YaHei",sans-serif';
+    ctx.fillText('进度 ' + clearedCnt + '/' + LEVELS.length, ex + ew - 14, ey + 32);
+  }
 
   // SPA 环境白噪音开关胶囊
   var ambOn = Audio.isAmbientOn();
@@ -4448,6 +4550,25 @@ function drawTitle() {
   ctx.fillStyle = ambOn ? '#b8f4dc' : 'rgba(255,232,214,0.52)';
   ctx.font = '500 11.5px "PingFang SC","Microsoft YaHei",sans-serif';
   ctx.fillText(ambOn ? '🌿 SPA 轻柔环境音：已开启' : '🌿 SPA 轻柔环境音：已关闭', W * 0.5, ay + 19);
+
+  // 点击未解锁关卡时的轻柔提示浮窗
+  if (S.titleToast && S.titleToastT > 0) {
+    var ta = clamp(S.titleToastT * 1.4, 0, 1);
+    ctx.save();
+    ctx.globalAlpha = ta;
+    ctx.font = '600 11.5px "PingFang SC","Microsoft YaHei",sans-serif';
+    var tw = Math.min(W - 36, ctx.measureText(S.titleToast).width + 28);
+    var tx = (W - tw) * 0.5, ty = H - 72;
+    ctx.fillStyle = 'rgba(46,26,18,0.94)';
+    roundRect(ctx, tx, ty, tw, 30, 15); ctx.fill();
+    ctx.strokeStyle = 'rgba(246,207,134,0.52)';
+    ctx.lineWidth = 1;
+    roundRect(ctx, tx, ty, tw, 30, 15); ctx.stroke();
+    ctx.fillStyle = '#fae0b4';
+    ctx.textAlign = 'center';
+    ctx.fillText(S.titleToast, W * 0.5, ty + 19);
+    ctx.restore();
+  }
 
   ctx.fillStyle = 'rgba(255,232,214,0.34)';
   ctx.font = '10.5px "PingFang SC","Microsoft YaHei",sans-serif';
@@ -4711,11 +4832,12 @@ function drawResult() {
   S.ui.resultHome = bHome;
   S.ui.resultReplay = null;
 
-  ctx.fillStyle = S.customLevel ? '#9eead0' : '#efc086';
+  var goEndlessBtn = S.customLevel || !hasNext;
+  ctx.fillStyle = goEndlessBtn ? '#9eead0' : '#efc086';
   roundRect(ctx, bNext.x, bNext.y, bNext.w, bNext.h, 22); ctx.fill();
-  ctx.fillStyle = S.customLevel ? '#1c3e30' : '#3a2119';
+  ctx.fillStyle = goEndlessBtn ? '#1c3e30' : '#3a2119';
   ctx.font = '600 15px "PingFang SC","Microsoft YaHei",sans-serif';
-  var nextLabel = S.customLevel ? '下一位随机客人' : (hasNext ? '下一关护理' : '再护理一遍');
+  var nextLabel = S.customLevel ? '下一位随机客人' : (hasNext ? '下一关护理' : '🎲 进入无尽盲盒');
   ctx.fillText(nextLabel, bNext.x + bNext.w * 0.5, bNext.y + 27);
 
   ctx.strokeStyle = 'rgba(58,33,25,0.28)';
@@ -5020,6 +5142,7 @@ function loop(ts) {
   if (S.phase === 'play' && S.endAt && S.t >= S.endAt) startWash();
   if (S.phase === 'result') S.resultT = Math.min(1, S.resultT + dt * 2.4);
 
+  if (S.titleToastT > 0) S.titleToastT = Math.max(0, S.titleToastT - dt);
   if (S.phase === 'play' || S.phase === 'wash') {
     S.spaDropT -= dt;
     if (S.spaDropT <= 0) {
