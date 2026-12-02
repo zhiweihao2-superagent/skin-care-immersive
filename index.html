@@ -353,48 +353,96 @@ var Audio = (function () {
       vibrate([10, 25, 10]);
     },
     yelp: function () {
-      // 客户疼痛吸气惊呼声（“嘶—啊！” 共振峰合成）
-      playNoise(0.08, 3400, 2.4, 0.14, 'bandpass');
+      // 客户疼痛惊呼声（清晰可辨的“嘶—啊！”：先急促吸气嘶声，再多共振峰痛呼）
+      playNoise(0.095, 4200, 1.8, 0.36, 'bandpass');
       var c = ensure(); if (!c) return;
-      var now = c.currentTime + 0.04;
+      var now = c.currentTime + 0.055;
+      var dur = 0.30;
       var osc = c.createOscillator();
       osc.type = 'sawtooth';
-      osc.frequency.setValueAtTime(310, now);
-      osc.frequency.exponentialRampToValueAtTime(490, now + 0.09);
-      osc.frequency.exponentialRampToValueAtTime(270, now + 0.24);
-      var f1 = c.createBiquadFilter();
-      f1.type = 'bandpass'; f1.frequency.setValueAtTime(980, now); f1.Q.setValueAtTime(3.2, now);
-      var g = c.createGain();
-      g.gain.setValueAtTime(0.0001, now);
-      g.gain.linearRampToValueAtTime(0.13, now + 0.03);
-      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.25);
-      osc.connect(f1); f1.connect(g); g.connect(c.destination);
-      osc.start(now); osc.stop(now + 0.27);
-      vibrate([16, 22, 18]);
+      osc.frequency.setValueAtTime(255, now);
+      osc.frequency.exponentialRampToValueAtTime(440, now + 0.085);
+      osc.frequency.exponentialRampToValueAtTime(205, now + dur);
+
+      // 轻颤音增加真人感
+      var vib = c.createOscillator();
+      var vibG = c.createGain();
+      vib.frequency.setValueAtTime(7.5, now);
+      vibG.gain.setValueAtTime(10, now);
+      vib.connect(vibG); vibG.connect(osc.frequency);
+
+      // 并联三路（胸腔基频 + 元音共振峰 F1/F2），音量饱满清晰
+      var lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.setValueAtTime(480, now);
+      var f1 = c.createBiquadFilter(); f1.type = 'bandpass'; f1.frequency.setValueAtTime(820, now); f1.Q.setValueAtTime(2.0, now);
+      var f2 = c.createBiquadFilter(); f2.type = 'bandpass'; f2.frequency.setValueAtTime(1680, now); f2.Q.setValueAtTime(2.4, now);
+
+      var g0 = c.createGain(); g0.gain.setValueAtTime(0.30, now);
+      var g1 = c.createGain(); g1.gain.setValueAtTime(0.46, now);
+      var g2 = c.createGain(); g2.gain.setValueAtTime(0.26, now);
+
+      var master = c.createGain();
+      master.gain.setValueAtTime(0.0001, now);
+      master.gain.linearRampToValueAtTime(0.55, now + 0.025);
+      master.gain.setValueAtTime(0.48, now + 0.12);
+      master.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+
+      osc.connect(lp); lp.connect(g0); g0.connect(master);
+      osc.connect(f1); f1.connect(g1); g1.connect(master);
+      osc.connect(f2); f2.connect(g2); g2.connect(master);
+      master.connect(c.destination);
+
+      osc.start(now); vib.start(now);
+      osc.stop(now + dur + 0.03); vib.stop(now + dur + 0.03);
+      vibrate([18, 22, 20]);
     },
     grunt: function () {
-      // 客户不满的鼻音冷哼声（“哼！”）
-      playNoise(0.07, 1450, 1.8, 0.09, 'bandpass');
+      // 客户不满的鼻音冷哼声（清晰浑厚的“哼！”：急促鼻息 + 下降鼻腔共振）
+      playNoise(0.085, 1650, 1.4, 0.28, 'bandpass');
       var c = ensure(); if (!c) return;
-      var now = c.currentTime;
+      var now = c.currentTime + 0.015;
+      var dur = 0.24;
       var osc = c.createOscillator();
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(225, now);
-      osc.frequency.exponentialRampToValueAtTime(132, now + 0.19);
-      var f1 = c.createBiquadFilter();
-      f1.type = 'bandpass'; f1.frequency.setValueAtTime(520, now); f1.Q.setValueAtTime(2.6, now);
-      var g = c.createGain();
-      g.gain.setValueAtTime(0.0001, now);
-      g.gain.linearRampToValueAtTime(0.15, now + 0.025);
-      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.20);
-      osc.connect(f1); f1.connect(g); g.connect(c.destination);
-      osc.start(now); osc.stop(now + 0.22);
-      vibrate([12, 18]);
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(210, now);
+      osc.frequency.exponentialRampToValueAtTime(118, now + dur);
+
+      var chest = c.createBiquadFilter(); chest.type = 'lowpass'; chest.frequency.setValueAtTime(340, now);
+      var nasal = c.createBiquadFilter(); nasal.type = 'bandpass'; nasal.frequency.setValueAtTime(620, now); nasal.Q.setValueAtTime(2.0, now);
+
+      var gc = c.createGain(); gc.gain.setValueAtTime(0.42, now);
+      var gn = c.createGain(); gn.gain.setValueAtTime(0.36, now);
+
+      var master = c.createGain();
+      master.gain.setValueAtTime(0.0001, now);
+      master.gain.linearRampToValueAtTime(0.52, now + 0.025);
+      master.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+
+      osc.connect(chest); chest.connect(gc); gc.connect(master);
+      osc.connect(nasal); nasal.connect(gn); gn.connect(master);
+      master.connect(c.destination);
+
+      osc.start(now); osc.stop(now + dur + 0.03);
+      vibrate([14, 18]);
     },
     blissHum: function () {
-      // 完整温柔清理后的舒坦轻哼（“嗯～”）
-      playTone(330, 415, 0.22, 0.055, 'sine', 0.04);
-      playTone(660, 830, 0.20, 0.022, 'sine', 0.05);
+      // 温柔完整清理后的舒坦轻哼（暖暖的“嗯～”）
+      var c = ensure(); if (!c) return;
+      var now = c.currentTime + 0.05;
+      var dur = 0.34;
+      var osc = c.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(260, now);
+      osc.frequency.exponentialRampToValueAtTime(345, now + 0.14);
+      osc.frequency.exponentialRampToValueAtTime(310, now + dur);
+
+      var lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.setValueAtTime(720, now);
+      var master = c.createGain();
+      master.gain.setValueAtTime(0.0001, now);
+      master.gain.linearRampToValueAtTime(0.24, now + 0.05);
+      master.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+
+      osc.connect(lp); lp.connect(master); master.connect(c.destination);
+      osc.start(now); osc.stop(now + dur + 0.03);
     },
     slip: function () {
       playTone(340, 180, 0.08, 0.06, 'sine');
@@ -2056,7 +2104,7 @@ function onMove(p) {
   h.v = h.v * 0.65 + vpath * 0.35;
 
   var F = forceFor(h);
-  if (h.v > F.high) {
+  if (h.v > F.high * 0.78) {
     if (!h.overStreak) {
       h.overStreak = true;
       h.damage = (h.damage || 0) + 1.0;
@@ -2066,7 +2114,7 @@ function onMove(p) {
       setBfReaction('wince', '嘶啊！太猛了会扯断的，轻一点点！', 2.2);
       spawnFloat(h.x, h.y - 24, '太猛啦 -舒适度', '#ffb8a6');
     }
-  } else if (h.v < F.high * 0.72) {
+  } else if (h.v < F.high * 0.56) {
     h.overStreak = false;
   }
 
