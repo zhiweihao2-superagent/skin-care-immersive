@@ -101,14 +101,22 @@ function vibrate(pat) {
 function loadSave() {
   try {
     var raw = localStorage.getItem(STORAGE_KEY);
-    return raw ? JSON.parse(raw) : { stars: {}, best: {} };
-  } catch (e) { return { stars: {}, best: {} }; }
+    var d = raw ? JSON.parse(raw) : { stars: {}, best: {}, endlessCount: 0 };
+    if (!d.stars) d.stars = {};
+    if (!d.best) d.best = {};
+    if (!d.endlessCount) d.endlessCount = 0;
+    return d;
+  } catch (e) { return { stars: {}, best: {}, endlessCount: 0 }; }
 }
 function saveProgress(levelId, stars, score) {
   try {
     var d = loadSave();
-    d.stars[levelId] = Math.max(d.stars[levelId] || 0, stars);
-    d.best[levelId] = Math.max(d.best[levelId] || 0, score);
+    if (levelId === 'endless') {
+      d.endlessCount = (d.endlessCount || 0) + 1;
+    } else {
+      d.stars[levelId] = Math.max(d.stars[levelId] || 0, stars);
+      d.best[levelId] = Math.max(d.best[levelId] || 0, score);
+    }
     localStorage.setItem(STORAGE_KEY, JSON.stringify(d));
   } catch (e) {}
 }
@@ -181,10 +189,60 @@ var Audio = (function () {
     osc.start(now); osc.stop(now + dur + 0.02);
   }
 
+  var ambSrc = null, ambGain = null, ambLfo = null, ambOn = true;
+
+  function syncAmbient() {
+    if (!ac || !noiseBuf) return;
+    if (muted || !ambOn) {
+      if (ambGain) {
+        try { ambGain.gain.setTargetAtTime(0.0001, ac.currentTime, 0.25); } catch (e) {}
+      }
+      return;
+    }
+    if (!ambSrc) {
+      try {
+        ambSrc = ac.createBufferSource();
+        ambSrc.buffer = noiseBuf;
+        ambSrc.loop = true;
+        var flt = ac.createBiquadFilter();
+        flt.type = 'lowpass';
+        flt.frequency.setValueAtTime(340, ac.currentTime);
+        flt.Q.setValueAtTime(0.7, ac.currentTime);
+
+        ambGain = ac.createGain();
+        ambGain.gain.setValueAtTime(0.0001, ac.currentTime);
+
+        // 缓慢呼吸起伏调制，营造美容院暖风/轻雾氛围
+        ambLfo = ac.createOscillator();
+        ambLfo.type = 'sine';
+        ambLfo.frequency.setValueAtTime(0.16, ac.currentTime);
+        var lfoG = ac.createGain();
+        lfoG.gain.setValueAtTime(85, ac.currentTime);
+        ambLfo.connect(lfoG);
+        lfoG.connect(flt.frequency);
+
+        ambSrc.connect(flt);
+        flt.connect(ambGain);
+        ambGain.connect(ac.destination);
+        ambSrc.start();
+        ambLfo.start();
+      } catch (e) {}
+    }
+    if (ambGain) {
+      try { ambGain.gain.setTargetAtTime(0.026, ac.currentTime, 0.5); } catch (e) {}
+    }
+  }
+
   return {
-    unlock: function () { ensure(); },
+    unlock: function () { ensure(); syncAmbient(); },
     isMuted: function () { return muted; },
-    toggleMute: function () { muted = !muted; if (!muted) this.tap(); return muted; },
+    toggleMute: function () { muted = !muted; syncAmbient(); if (!muted) this.tap(); return muted; },
+    isAmbientOn: function () { return ambOn && !muted; },
+    toggleAmbient: function () { ambOn = !ambOn; ensure(); syncAmbient(); if (ambOn && !muted) this.tap(); return ambOn; },
+    spaDrop: function () {
+      if (muted || !ambOn) return;
+      playTone(1180 + Math.random() * 260, 760, 0.22, 0.018, 'sine');
+    },
     tap: function () {
       playTone(540, 420, 0.05, 0.05, 'sine');
     },
@@ -534,6 +592,9 @@ var S = {
   plucks: 0,
   particles: [],
   flying: [],
+  trophies: [],         // 白瓷战利品盘：记录本关清理出的战利品
+  customLevel: null,    // 无尽随机客人关卡配置
+  spaDropT: 8,          // SPA 环境水滴微音计时
   floats: [],           // 治愈飘字 ("干净!" / "软化完成" 等)
   sparkles: [],         // 洁净星光
   shakeAmt: 0,          // 微镜头弹性震动
@@ -562,6 +623,8 @@ var S = {
     hudRestart: null,
     hudMute: null,
     titlePlay: null,
+    titleEndless: null,
+    titleAmbient: null,
     titleLevels: [],
     compareRect: null,
     resultNext: null,
@@ -569,6 +632,10 @@ var S = {
     resultHome: null
   }
 };
+
+function curLevel() {
+  return S.customLevel || LEVELS[S.level];
+}
 var beforeCanvas = document.createElement('canvas');
 var afterCanvas = document.createElement('canvas');
 
@@ -1204,7 +1271,7 @@ function isToolValidFor(tool, h) {
 }
 
 function forceFor(h) {
-  return h.force || LEVELS[S.level].force || { low: 16, high: 210 };
+  return h.force || curLevel().force || { low: 16, high: 210 };
 }
 
 function hairGeom(h) {
@@ -1403,7 +1470,7 @@ function captureSnapshot(targetCanvas, includeBlemishes) {
 
 function resetLevel(li) {
   S.level = clamp(li || 0, 0, LEVELS.length - 1);
-  var L = LEVELS[S.level];
+  var L = curLevel();
   S.tool = L.tool;
   S.trayScroll = 0;
   S.trayTargetScroll = 0;
@@ -1418,6 +1485,7 @@ function resetLevel(li) {
   S.slips = 0; S.reverses = 0; S.rough = 0; S.wrong = 0;
   S.chips = 0; S.pokes = 0; S.plucks = 0;
   S.particles = []; S.flying = []; S.floats = []; S.sparkles = [];
+  S.trophies = [];
   S.wash = null; S.washDone = false;
   S.result = null; S.resultT = 0; S.endAt = 0;
   S.shakeAmt = 0;
@@ -1486,6 +1554,13 @@ function completeTarget(idx) {
   S.holding = -1;
   S.plucks++;
   S.shakeAmt = 3.2;
+  S.trophies.push({
+    type: h.type,
+    state: h.state || '',
+    coilStyle: h.coilStyle || 'spiral',
+    grade: h.grade || '',
+    size: h.size || 10
+  });
 
   if (h.type === 'blackhead') {
     Audio.pop();
@@ -1656,6 +1731,15 @@ function onDown(p) {
       startLevel(0);
       return;
     }
+    if (S.ui.titleEndless && hitRect(p, S.ui.titleEndless)) {
+      Audio.tap();
+      startEndlessLevel();
+      return;
+    }
+    if (S.ui.titleAmbient && hitRect(p, S.ui.titleAmbient)) {
+      Audio.toggleAmbient();
+      return;
+    }
     for (var i = 0; i < S.ui.titleLevels.length; i++) {
       if (hitRect(p, S.ui.titleLevels[i])) {
         Audio.tap();
@@ -1674,12 +1758,14 @@ function onDown(p) {
     }
     if (hitRect(p, S.ui.resultNext)) {
       Audio.tap();
-      startLevel(S.level < LEVELS.length - 1 ? S.level + 1 : 0);
+      if (S.customLevel) startEndlessLevel();
+      else startLevel(S.level < LEVELS.length - 1 ? S.level + 1 : 0);
       return;
     }
     if (hitRect(p, S.ui.resultReplay)) {
       Audio.tap();
-      startLevel(S.level);
+      if (S.customLevel) startEndlessLevel();
+      else startLevel(S.level);
       return;
     }
     if (hitRect(p, S.ui.resultHome)) {
@@ -1692,7 +1778,12 @@ function onDown(p) {
 
   // HUD 按钮（play & wash 共用）
   if (hitRect(p, S.ui.hudBack)) { Audio.tap(); S.phase = 'title'; return; }
-  if (hitRect(p, S.ui.hudRestart)) { Audio.tap(); startLevel(S.level); return; }
+  if (hitRect(p, S.ui.hudRestart)) {
+    Audio.tap();
+    if (S.customLevel) startEndlessLevel();
+    else startLevel(S.level);
+    return;
+  }
   if (hitRect(p, S.ui.hudMute)) { Audio.toggleMute(); return; }
 
   if (S.phase === 'wash') {
@@ -1736,7 +1827,7 @@ function getTrayMaxScroll(L) {
 }
 
 function scrollTrayToTool(toolName) {
-  var L = LEVELS[S.level];
+  var L = curLevel();
   if (!L || !L.tools) return;
   var idx = L.tools.indexOf(toolName);
   if (idx < 0) return;
@@ -1793,7 +1884,7 @@ function onMove(p) {
     var dtx = p.x - S.trayDragX;
     S.trayDragX = p.x;
     S.trayDragMoved += Math.abs(dtx);
-    var maxS = getTrayMaxScroll(LEVELS[S.level]);
+    var maxS = getTrayMaxScroll(curLevel());
     S.trayTargetScroll = clamp(S.trayTargetScroll - dtx, 0, maxS);
     S.trayScroll = S.trayTargetScroll;
     return;
@@ -2174,7 +2265,7 @@ function onMove(p) {
   }
   var ux = dx / d, uy = dy / d;
   var align = ux * gx + uy * gy;
-  var aMin = LEVELS[S.level].alignMin || ALIGN_MIN;
+  var aMin = curLevel().alignMin || ALIGN_MIN;
 
   // 拉歪弯曲反馈
   if (h.type === 'hair' || h.type === 'underhair') {
@@ -2418,12 +2509,123 @@ function finishToResult() {
   S.resultT = 0;
   S.compareSplit = 0.5;
   S.phase = 'result';
-  saveProgress(LEVELS[S.level].id, stars, mood);
+  saveProgress(curLevel().id, stars, mood);
   Audio.complete();
 }
 
 function startLevel(idx) {
+  S.customLevel = null;
   resetLevel(idx);
+  S.phase = 'play';
+}
+
+function buildEndlessLevel() {
+  var areas = [
+    { area: 'nose',  areaTag: '鼻梁特写', name: '鼻尖急诊客' },
+    { area: 'chin',  areaTag: '下巴特写', name: '熬夜爆痘客' },
+    { area: 'wing',  areaTag: '鼻翼特写', name: '卷毛顽固客' },
+    { area: 'mouth', areaTag: '嘴角特写', name: '出油起皮客' },
+    { area: 'eye',   areaTag: '眼下特写', name: '眼周精护客' },
+    { area: 'ear',   areaTag: '耳廓特写', name: '耳后藏污客' },
+    { area: 'cheek', areaTag: '面颊特写', name: '约会急救客' }
+  ];
+  var pickArea = areas[Math.floor(Math.random() * areas.length)];
+  var count = 5 + Math.floor(Math.random() * 3); // 5..7 处随机组合
+  var pool = [
+    'hair', 'underhair', 'giant_blackhead', 'blackhead',
+    'pimple_mature', 'pimple_inflamed', 'milia', 'dryskin',
+    'pore_cluster', 'sebum_patch'
+  ];
+  var slots = [
+    { x: 126, y: 344 }, { x: 264, y: 356 },
+    { x: 194, y: 422 }, { x: 124, y: 492 },
+    { x: 266, y: 498 }, { x: 186, y: 576 },
+    { x: 260, y: 604 }
+  ];
+  // 洗牌位置确保不重叠
+  for (var si = slots.length - 1; si > 0; si--) {
+    var sj = Math.floor(Math.random() * (si + 1));
+    var tmp = slots[si]; slots[si] = slots[sj]; slots[sj] = tmp;
+  }
+
+  var targets = [];
+  var toolSet = {};
+  var hasCluster = false, hasSebum = false;
+  var coils = ['spiral', 'loop', 'swave'];
+
+  for (var i = 0; i < count; i++) {
+    var kind = pool[Math.floor(Math.random() * pool.length)];
+    if (kind === 'pore_cluster' && hasCluster) kind = 'giant_blackhead';
+    if (kind === 'sebum_patch' && hasSebum) kind = 'pimple_mature';
+    var pos = slots[i];
+    var jx = pos.x + (Math.random() - 0.5) * 18;
+    var jy = pos.y + (Math.random() - 0.5) * 18;
+
+    if (kind === 'pore_cluster') {
+      hasCluster = true;
+      targets.push({ type: 'pore_cluster', id: 'epc' + i, x: jx, y: jy, ang: -90, size: 36, grade: '黑头群', need: 82 });
+      toolSet.strip = true;
+    } else if (kind === 'sebum_patch') {
+      hasSebum = true;
+      targets.push({ type: 'sebum_patch', id: 'esp' + i, x: jx, y: jy, ang: 0, size: 36, grade: '油脂白头带', need: 84 });
+      toolSet.scrubber = true;
+    } else if (kind === 'underhair') {
+      var cs = coils[Math.floor(Math.random() * coils.length)];
+      targets.push({ type: 'underhair', id: 'eu' + i, coilStyle: cs, x: jx, y: jy, ang: -26, gx: 0.899, gy: -0.438, len: 28, hidden: 104, need: 98, width: 3.3, grade: '皮下卷毛', open: 0 });
+      toolSet.pick = true; toolSet.tweezer = true;
+    } else if (kind === 'giant_blackhead') {
+      targets.push({ type: 'giant_blackhead', id: 'eg' + i, x: jx, y: jy, ang: -84, size: 13.4, soft: 0, need: 90, grade: '陈年黑头栓' });
+      toolSet.steam = true; toolSet.tweezer = true;
+    } else if (kind === 'blackhead') {
+      targets.push({ type: 'blackhead', id: 'eb' + i, x: jx, y: jy, ang: -86, size: 11.2, fused: 1, soft: 0, need: 75, grade: '顽固黑头' });
+      toolSet.steam = true; toolSet.ring = true;
+    } else if (kind === 'pimple_mature') {
+      targets.push({ type: 'pimple', id: 'ep' + i, state: 'mature', x: jx, y: jy, size: 14, grade: '成熟爆浆痘' });
+      toolSet.ring = true; toolSet.cotton = true;
+    } else if (kind === 'pimple_inflamed') {
+      targets.push({ type: 'pimple', id: 'ei' + i, state: 'inflamed', x: jx, y: jy, size: 13, grade: '泛红敏感痘' });
+      toolSet.cotton = true;
+    } else if (kind === 'milia') {
+      targets.push({ type: 'milia', id: 'em' + i, x: jx, y: jy, size: 8.6, open: 0, grade: '脂肪粒' });
+      toolSet.pick = true; toolSet.ring = true;
+    } else if (kind === 'dryskin') {
+      targets.push({ type: 'dryskin', id: 'ed' + i, x: jx, y: jy, ang: -65, size: 21, soft: 0, need: 80, grade: '干裂起皮' });
+      toolSet.steam = true; toolSet.tweezer = true;
+    } else {
+      targets.push({ type: 'hair', id: 'eh' + i, x: jx, y: jy, ang: -82 + (Math.random() - 0.5) * 26, len: 40, hidden: 92, width: 4.8, grade: '顽固杂毛', bend: (Math.random() - 0.5) * 0.16 });
+      toolSet.tweezer = true;
+    }
+  }
+
+  toolSet.serum = true;
+  toolSet.roller = true;
+  var order = ['steam', 'cotton', 'strip', 'scrubber', 'pick', 'ring', 'tweezer', 'serum', 'roller'];
+  var tools = order.filter(function (k) { return !!toolSet[k]; });
+  var lines = [
+    '医生救命！今天皮肤状态好乱，全拜托你温柔护理啦～',
+    '听说你手法超解压！今天带了一堆棘手问题来找你～',
+    '临时要拍写真啦，拜托帮我把这几处一次清理干净！'
+  ];
+
+  return {
+    id: 'endless',
+    name: pickArea.name,
+    area: pickArea.area,
+    areaTag: pickArea.areaTag,
+    verb: '护理',
+    tool: tools[0],
+    tools: tools,
+    introLine: lines[Math.floor(Math.random() * lines.length)],
+    hint: '左右滑动工具栏或点「一键切换」，全部清理后记得精华收尾',
+    need: 82,
+    force: { low: 15, high: 205 },
+    targets: targets
+  };
+}
+
+function startEndlessLevel() {
+  S.customLevel = buildEndlessLevel();
+  resetLevel(LEVELS.length - 1);
   S.phase = 'play';
 }
 
@@ -3735,7 +3937,7 @@ function drawBoyfriendPill() {
    12. 界面绘制：HUD、工具托盘、洗脸、标题页、结算页
    ========================================================================== */
 function drawHUD() {
-  var L = LEVELS[S.level];
+  var L = curLevel();
   ctx.save();
 
   // 顶部渐变过渡条（轻盈不压抑）
@@ -3763,7 +3965,8 @@ function drawHUD() {
   ctx.font = '600 17px "PingFang SC","Microsoft YaHei",sans-serif';
   ctx.textAlign = 'left';
   ctx.textBaseline = 'top';
-  ctx.fillText(S.phase === 'wash' ? '温和洁面 · 补水收尾' : ('第 ' + L.id + ' 关 · ' + L.name), 62, 21);
+  var lvTitle = L.id === 'endless' ? ('随机客人 · ' + L.name) : ('第 ' + L.id + ' 关 · ' + L.name);
+  ctx.fillText(S.phase === 'wash' ? '温和洁面 · 补水收尾' : lvTitle, 62, 21);
 
   ctx.fillStyle = 'rgba(255,238,224,0.78)';
   ctx.font = '12px "PingFang SC","Microsoft YaHei",sans-serif';
@@ -3863,7 +4066,7 @@ function drawHUD() {
 }
 
 function drawTray() {
-  var L = LEVELS[S.level];
+  var L = curLevel();
   S.ui.trayBtns = [];
   S.ui.trayRect = null;
   S.ui.quickSwitch = null;
@@ -4125,48 +4328,49 @@ function drawTitle() {
 
   // 顶部小标签
   ctx.fillStyle = 'rgba(255,232,214,0.16)';
-  roundRect(ctx, W * 0.5 - 74, 86, 148, 26, 13); ctx.fill();
+  roundRect(ctx, W * 0.5 - 74, 52, 148, 25, 12.5); ctx.fill();
   ctx.fillStyle = '#f8d7b6';
   ctx.font = '500 11.5px "PingFang SC","Microsoft YaHei",sans-serif';
-  ctx.fillText('沉浸式 ASMR 轻疗愈', W * 0.5, 103);
+  ctx.fillText('沉浸式 ASMR 轻疗愈', W * 0.5, 68.5);
 
   // 主标题
   ctx.fillStyle = '#fff3e6';
-  ctx.font = '700 42px "PingFang SC","Microsoft YaHei",sans-serif';
-  ctx.fillText('肌肤护理', W * 0.5, 168);
+  ctx.font = '700 38px "PingFang SC","Microsoft YaHei",sans-serif';
+  ctx.fillText('肌肤护理', W * 0.5, 124);
 
   ctx.fillStyle = 'rgba(255,232,214,0.68)';
-  ctx.font = '13.5px "PingFang SC","Microsoft YaHei",sans-serif';
-  ctx.fillText('慢一点，温柔地照顾好他的每一寸肌肤', W * 0.5, 202);
+  ctx.font = '13px "PingFang SC","Microsoft YaHei",sans-serif';
+  ctx.fillText('慢一点，温柔地照顾好他的每一寸肌肤', W * 0.5, 154);
 
   // 开始护理主按钮
-  var bw = 216, bh = 54, bx = (W - bw) * 0.5, by = 242;
+  var bw = 212, bh = 48, bx = (W - bw) * 0.5, by = 180;
   S.ui.titlePlay = { x: bx, y: by, w: bw, h: bh };
   var pulse = 0.5 + 0.5 * Math.sin(S.t * 2.4);
   ctx.save();
   ctx.shadowColor = 'rgba(247,212,158,0.45)';
-  ctx.shadowBlur = 18 + pulse * 8;
+  ctx.shadowBlur = 16 + pulse * 8;
   var btnG = ctx.createLinearGradient(bx, by, bx + bw, by + bh);
   btnG.addColorStop(0, '#fae0b4');
   btnG.addColorStop(1, '#ecc086');
   ctx.fillStyle = btnG;
-  roundRect(ctx, bx, by, bw, bh, 27); ctx.fill();
+  roundRect(ctx, bx, by, bw, bh, 24); ctx.fill();
   ctx.restore();
 
   ctx.fillStyle = '#382016';
-  ctx.font = '600 17px "PingFang SC","Microsoft YaHei",sans-serif';
-  ctx.fillText('开始今日护理', W * 0.5, by + 33);
+  ctx.font = '600 16px "PingFang SC","Microsoft YaHei",sans-serif';
+  ctx.fillText('开始今日护理', W * 0.5, by + 30);
 
   // 选关标题
-  ctx.fillStyle = 'rgba(255,232,214,0.52)';
+  ctx.fillStyle = 'rgba(255,232,214,0.54)';
   ctx.font = '11.5px "PingFang SC","Microsoft YaHei",sans-serif';
-  ctx.fillText('1–5 关单项精通 · 6–8 关综合实战', W * 0.5, 326);
+  ctx.fillText('1–6 关逐件学工具 · 7–8 关综合实战', W * 0.5, 256);
 
-  // 8 关精美选关卡片（2列×4行，紧凑平衡）
+  // 8 关精美选关卡片（2列×4行，带部位、星级、工具数）
   S.ui.titleLevels = [];
-  var cols = 2, cardW = 164, cardH = 84, gapX = 12, gapY = 10;
-  var startX = (W - (cardW * 2 + gapX)) * 0.5;
-  var startY = 346;
+  var cols = 2, cardW = 164, cardH = 74, gapX = 12, gapY = 9;
+  var totalW = cardW * 2 + gapX;
+  var startX = (W - totalW) * 0.5;
+  var startY = 272;
 
   for (var i = 0; i < LEVELS.length; i++) {
     var L = LEVELS[i];
@@ -4175,40 +4379,221 @@ function drawTitle() {
     var cy = startY + row * (cardH + gapY);
     S.ui.titleLevels.push({ x: cx, y: cy, w: cardW, h: cardH, idx: i });
 
-    var isCombo = L.id >= 6;
-    ctx.fillStyle = isCombo ? 'rgba(248,214,166,0.10)' : 'rgba(255,244,234,0.075)';
+    var isCombo = L.id >= 7;
+    ctx.fillStyle = isCombo ? 'rgba(248,214,166,0.11)' : 'rgba(255,244,234,0.075)';
     roundRect(ctx, cx, cy, cardW, cardH, 14); ctx.fill();
-    ctx.strokeStyle = isCombo ? 'rgba(248,214,166,0.28)' : 'rgba(255,236,218,0.16)';
+    ctx.strokeStyle = isCombo ? 'rgba(248,214,166,0.30)' : 'rgba(255,236,218,0.16)';
     ctx.lineWidth = 1;
     roundRect(ctx, cx, cy, cardW, cardH, 14); ctx.stroke();
 
     ctx.textAlign = 'left';
-    ctx.fillStyle = isCombo ? 'rgba(252,220,168,0.88)' : 'rgba(247,214,166,0.72)';
-    ctx.font = '600 10.5px "PingFang SC","Microsoft YaHei",sans-serif';
-    ctx.fillText('0' + L.id + ' · ' + L.areaTag, cx + 12, cy + 20);
+    ctx.fillStyle = isCombo ? 'rgba(252,220,168,0.90)' : 'rgba(247,214,166,0.72)';
+    ctx.font = '600 10px "PingFang SC","Microsoft YaHei",sans-serif';
+    ctx.fillText('0' + L.id + ' · ' + L.areaTag, cx + 11, cy + 18);
 
     ctx.fillStyle = '#fff4e8';
-    ctx.font = '600 15px "PingFang SC","Microsoft YaHei",sans-serif';
-    ctx.fillText(L.name, cx + 12, cy + 44);
+    ctx.font = '600 14.5px "PingFang SC","Microsoft YaHei",sans-serif';
+    ctx.fillText(L.name, cx + 11, cy + 39);
 
     // 星级显示
     var st = save.stars[L.id] || 0;
     var starStr = '';
     for (var s = 0; s < 3; s++) starStr += (s < st ? '★' : '☆');
     ctx.fillStyle = st > 0 ? '#f6cf86' : 'rgba(255,232,214,0.28)';
-    ctx.font = '12px sans-serif';
-    ctx.fillText(starStr, cx + 12, cy + 68);
+    ctx.font = '11.5px sans-serif';
+    ctx.fillText(starStr, cx + 11, cy + 60);
 
     ctx.textAlign = 'right';
-    ctx.fillStyle = 'rgba(255,232,214,0.48)';
-    ctx.font = '10.5px "PingFang SC","Microsoft YaHei",sans-serif';
-    ctx.fillText(L.targets.length + ' 处', cx + cardW - 12, cy + 67);
+    ctx.fillStyle = 'rgba(255,232,214,0.50)';
+    ctx.font = '10px "PingFang SC","Microsoft YaHei",sans-serif';
+    ctx.fillText(L.tools.length + '具 · ' + L.targets.length + '处', cx + cardW - 11, cy + 59);
   }
 
-  ctx.textAlign = 'center';
-  ctx.fillStyle = 'rgba(255,232,214,0.36)';
+  // 无尽随机客人盲盒卡片
+  var ex = startX, ey = startY + 4 * cardH + 3 * gapY + 14, ew = totalW, eh = 56;
+  S.ui.titleEndless = { x: ex, y: ey, w: ew, h: eh };
+  var eg = ctx.createLinearGradient(ex, ey, ex + ew, ey + eh);
+  eg.addColorStop(0, 'rgba(130,235,192,0.18)');
+  eg.addColorStop(1, 'rgba(246,207,134,0.16)');
+  ctx.fillStyle = eg;
+  roundRect(ctx, ex, ey, ew, eh, 16); ctx.fill();
+  ctx.strokeStyle = 'rgba(146,238,198,0.46)';
+  ctx.lineWidth = 1.2;
+  roundRect(ctx, ex, ey, ew, eh, 16); ctx.stroke();
+
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#aef6da';
+  ctx.font = '700 14.5px "PingFang SC","Microsoft YaHei",sans-serif';
+  ctx.fillText('🎲 随机棘手客人 · 无尽盲盒', ex + 16, ey + 24);
+  ctx.fillStyle = 'rgba(255,240,226,0.68)';
   ctx.font = '11px "PingFang SC","Microsoft YaHei",sans-serif';
-  ctx.fillText('建议开启声音体验 ASMR 轻疗愈音效', W * 0.5, H - 36);
+  ctx.fillText('随机部位 + 5~7 处棘手皮肤问题组合', ex + 16, ey + 43);
+
+  ctx.textAlign = 'right';
+  ctx.fillStyle = 'rgba(174,246,218,0.88)';
+  ctx.font = '600 11px "PingFang SC","Microsoft YaHei",sans-serif';
+  ctx.fillText(save.endlessCount ? ('已接待 ' + save.endlessCount + ' 位 ›') : '随时开诊 ›', ex + ew - 14, ey + 32);
+
+  // SPA 环境白噪音开关胶囊
+  var ambOn = Audio.isAmbientOn();
+  var aw = 186, ah = 30, ax = (W - aw) * 0.5, ay = ey + eh + 16;
+  S.ui.titleAmbient = { x: ax, y: ay, w: aw, h: ah };
+  ctx.fillStyle = ambOn ? 'rgba(142,236,196,0.14)' : 'rgba(255,240,226,0.07)';
+  roundRect(ctx, ax, ay, aw, ah, 15); ctx.fill();
+  ctx.strokeStyle = ambOn ? 'rgba(142,236,196,0.38)' : 'rgba(255,240,226,0.16)';
+  ctx.lineWidth = 1;
+  roundRect(ctx, ax, ay, aw, ah, 15); ctx.stroke();
+
+  ctx.textAlign = 'center';
+  ctx.fillStyle = ambOn ? '#b8f4dc' : 'rgba(255,232,214,0.52)';
+  ctx.font = '500 11.5px "PingFang SC","Microsoft YaHei",sans-serif';
+  ctx.fillText(ambOn ? '🌿 SPA 轻柔环境音：已开启' : '🌿 SPA 轻柔环境音：已关闭', W * 0.5, ay + 19);
+
+  ctx.fillStyle = 'rgba(255,232,214,0.34)';
+  ctx.font = '10.5px "PingFang SC","Microsoft YaHei",sans-serif';
+  ctx.fillText('戴上耳机体验更沉浸的 ASMR 轻疗愈', W * 0.5, H - 28);
+  ctx.restore();
+}
+
+function drawTrophyTray(tx, ty, tw, th, animT) {
+  ctx.save();
+  // 白瓷托盘外阴影与瓷质底色
+  ctx.shadowColor = 'rgba(72,44,30,0.14)';
+  ctx.shadowBlur = 12;
+  ctx.shadowOffsetY = 4;
+  var dishG = ctx.createLinearGradient(tx, ty, tx, ty + th);
+  dishG.addColorStop(0, '#ffffff');
+  dishG.addColorStop(0.55, '#faf6f0');
+  dishG.addColorStop(1, '#ede4d8');
+  ctx.fillStyle = dishG;
+  roundRect(ctx, tx, ty, tw, th, 22); ctx.fill();
+  ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
+
+  // 白瓷内凹边缘高光
+  ctx.strokeStyle = 'rgba(180,152,130,0.34)';
+  ctx.lineWidth = 1.2;
+  roundRect(ctx, tx + 4, ty + 4, tw - 8, th - 8, 18); ctx.stroke();
+
+  // 左上角极简标签
+  var items = S.trophies || [];
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+  ctx.fillStyle = '#8b6856';
+  ctx.font = '600 10.5px "PingFang SC","Microsoft YaHei",sans-serif';
+  ctx.fillText('🫧 白瓷战利品盘 · 共清出 ' + items.length + ' 件', tx + 14, ty + 19);
+
+  if (!items.length) {
+    ctx.textAlign = 'center';
+    ctx.fillStyle = 'rgba(139,104,86,0.5)';
+    ctx.font = '11px "PingFang SC","Microsoft YaHei",sans-serif';
+    ctx.fillText('本关已温柔护理完成～', tx + tw * 0.5, ty + th * 0.62);
+    ctx.restore();
+    return;
+  }
+
+  var n = Math.min(items.length, 7);
+  var slotW = (tw - 28) / n;
+  var cy = ty + 58;
+
+  for (var i = 0; i < n; i++) {
+    var it = items[i];
+    var cx = tx + 14 + slotW * (i + 0.5);
+    var pop = clamp((animT - i * 0.08) * 2.2, 0, 1);
+    if (pop <= 0) continue;
+
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.scale(pop, pop);
+
+    // 柔和托盘投影
+    ctx.fillStyle = 'rgba(110,76,56,0.12)';
+    ctx.beginPath(); ctx.ellipse(0, 12, 11, 3.5, 0, 0, Math.PI * 2); ctx.fill();
+
+    if (it.type === 'underhair') {
+      // 蜷曲皮下卷毛
+      ctx.strokeStyle = '#33221a';
+      ctx.lineWidth = 1.8;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      for (var a = 0; a < 14; a++) {
+        var ang = a * 0.65;
+        var rad = 2 + a * 0.72;
+        var px = Math.cos(ang) * rad, py = Math.sin(ang) * rad * 0.75;
+        if (a === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+    } else if (it.type === 'hair') {
+      // 细长柔弯杂毛 + 透明毛囊根
+      ctx.strokeStyle = '#2d1d16';
+      ctx.lineWidth = 2;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-10, 8);
+      ctx.quadraticCurveTo(-2, -6, 11, -9);
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(246,232,212,0.92)';
+      ctx.strokeStyle = '#b4947a';
+      ctx.lineWidth = 0.8;
+      ctx.beginPath(); ctx.ellipse(-10, 8, 3.2, 2.2, -0.4, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    } else if (it.type === 'giant_blackhead' || it.type === 'blackhead') {
+      // 黑头栓（深棕顶端 + 浅金蜡质柱根）
+      var big = it.type === 'giant_blackhead';
+      ctx.fillStyle = '#e8cc92';
+      ctx.beginPath();
+      ctx.ellipse(0, 2, big ? 4.8 : 3.6, big ? 10 : 7.5, 0.25, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#3d261c';
+      ctx.beginPath();
+      ctx.arc(2.2, -5.5, big ? 4.2 : 3.2, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (it.type === 'pimple') {
+      // 痘根小乳白珠 / 舒缓绿叶
+      if (it.state === 'inflamed') {
+        ctx.fillStyle = '#7cdbb8';
+        ctx.beginPath(); ctx.ellipse(0, 0, 7, 4.5, -0.4, 0, Math.PI * 2); ctx.fill();
+      } else {
+        ctx.fillStyle = '#f8e6bd';
+        ctx.strokeStyle = '#d4b47c';
+        ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.arc(0, 0, 6.2, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath(); ctx.arc(-2, -2, 2, 0, Math.PI * 2); ctx.fill();
+      }
+    } else if (it.type === 'milia') {
+      // 晶莹纯白脂肪粒珠
+      ctx.fillStyle = '#ffffff';
+      ctx.strokeStyle = '#d6c8bc';
+      ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.arc(0, 0, 5.8, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = 'rgba(255,255,255,0.9)';
+      ctx.beginPath(); ctx.arc(-1.8, -1.8, 1.8, 0, Math.PI * 2); ctx.fill();
+    } else if (it.type === 'pore_cluster') {
+      // 粘满一排黑头尖刺的迷你卷曲鼻贴！
+      ctx.fillStyle = '#f6efe5';
+      ctx.strokeStyle = '#cabaa8';
+      ctx.lineWidth = 1;
+      roundRect(ctx, -13, -6, 26, 13, 5); ctx.fill(); ctx.stroke();
+      for (var sp = -8; sp <= 8; sp += 4) {
+        ctx.strokeStyle = '#e2c48c'; ctx.lineWidth = 1.1;
+        ctx.beginPath(); ctx.moveTo(sp, 1); ctx.lineTo(sp, -5); ctx.stroke();
+        ctx.fillStyle = '#472e22';
+        ctx.beginPath(); ctx.arc(sp, 1.5, 1.4, 0, Math.PI * 2); ctx.fill();
+      }
+    } else if (it.type === 'dryskin') {
+      // 半透明卷曲死皮片
+      ctx.fillStyle = 'rgba(246,236,224,0.92)';
+      ctx.strokeStyle = '#cfbda8';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(-8, 4); ctx.quadraticCurveTo(0, -10, 9, -2); ctx.quadraticCurveTo(3, 8, -8, 4);
+      ctx.fill(); ctx.stroke();
+    } else {
+      // 铲皮机清理出的油脂白头团
+      ctx.fillStyle = '#f2e4c4';
+      ctx.beginPath(); ctx.arc(-3, 1, 4, 0, Math.PI * 2); ctx.arc(3, -1, 4.5, 0, Math.PI * 2); ctx.arc(0, 4, 3.2, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.restore();
+  }
   ctx.restore();
 }
 
@@ -4218,36 +4603,34 @@ function drawResult() {
   ctx.fillStyle = 'rgba(24,14,10,' + (0.72 * t).toFixed(3) + ')';
   ctx.fillRect(0, 0, W, H);
 
-  var cw = W - 44, cx0 = 22, ch = 592;
-  var cy0 = lerp(170, 118, t);
+  var cw = W - 40, cx0 = 20, ch = 674;
+  var cy0 = lerp(142, 84, t);
 
   ctx.fillStyle = 'rgba(252,246,240,0.98)';
   roundRect(ctx, cx0, cy0, cw, ch, 26); ctx.fill();
 
   ctx.textAlign = 'center';
   ctx.fillStyle = '#3a2119';
-  ctx.font = '700 22px "PingFang SC","Microsoft YaHei",sans-serif';
-  ctx.fillText('护理完成', W * 0.5, cy0 + 40);
+  ctx.font = '700 21px "PingFang SC","Microsoft YaHei",sans-serif';
+  ctx.fillText(S.customLevel ? '随机客人护理完成' : '护理完成', W * 0.5, cy0 + 36);
 
   var starStr = '';
   for (var s = 0; s < 3; s++) starStr += (s < m.stars ? '★ ' : '☆ ');
   ctx.fillStyle = '#e5a446';
-  ctx.font = '22px sans-serif';
-  ctx.fillText(starStr.trim(), W * 0.5, cy0 + 70);
+  ctx.font = '21px sans-serif';
+  ctx.fillText(starStr.trim(), W * 0.5, cy0 + 64);
 
-  // 互动「护理前 vs 护理后」镜面左右滑动对比窗！
-  var cmpX = cx0 + 20, cmpY = cy0 + 84, cmpW = cw - 40, cmpH = 166;
+  // 互动「护理前 vs 护理后」镜面左右滑动对比窗
+  var cmpX = cx0 + 18, cmpY = cy0 + 76, cmpW = cw - 36, cmpH = 148;
   S.ui.compareRect = { x: cmpX, y: cmpY, w: cmpW, h: cmpH };
   var splitX = cmpX + cmpW * S.compareSplit;
 
   ctx.save();
   roundRect(ctx, cmpX, cmpY, cmpW, cmpH, 16);
   ctx.clip();
-  // 右侧：护理后水润清透肌肤
   if (afterCanvas.width) {
     ctx.drawImage(afterCanvas, 0, 260 * DPR, W * DPR, 360 * DPR, cmpX, cmpY, cmpW, cmpH);
   }
-  // 左侧：护理前原始患处肌肤
   ctx.save();
   ctx.beginPath();
   ctx.rect(cmpX, cmpY, splitX - cmpX, cmpH);
@@ -4257,7 +4640,6 @@ function drawResult() {
   }
   ctx.restore();
 
-  // 分割光带与圆形拖动把手
   ctx.strokeStyle = 'rgba(255,250,242,0.92)';
   ctx.lineWidth = 2.2;
   ctx.beginPath(); ctx.moveTo(splitX, cmpY); ctx.lineTo(splitX, cmpY + cmpH); ctx.stroke();
@@ -4272,7 +4654,6 @@ function drawResult() {
   ctx.textBaseline = 'middle';
   ctx.fillText('⇄', splitX, cmpY + cmpH * 0.5 + 0.5);
 
-  // 护理前 / 护理后 角落小标
   ctx.textBaseline = 'alphabetic';
   ctx.fillStyle = 'rgba(34,20,14,0.58)';
   roundRect(ctx, cmpX + 8, cmpY + 8, 52, 20, 10); ctx.fill();
@@ -4283,6 +4664,9 @@ function drawResult() {
   ctx.fillText('护理后', cmpX + cmpW - 34, cmpY + 21);
   ctx.restore();
 
+  // 白瓷战利品盘（展示本次清理出的所有战利品！）
+  drawTrophyTray(cx0 + 18, cy0 + 236, cw - 36, 94, t);
+
   // 三项指标
   var rows = [
     { k: '清理完成度', v: m.clean, c: '#65b38c' },
@@ -4290,48 +4674,49 @@ function drawResult() {
     { k: '男朋友心情', v: m.mood, c: '#e09a52' }
   ];
   for (var i = 0; i < rows.length; i++) {
-    var ry = cy0 + 282 + i * 50;
+    var ry = cy0 + 356 + i * 42;
     ctx.textAlign = 'left';
     ctx.fillStyle = '#4a2e23';
-    ctx.font = '600 13px "PingFang SC","Microsoft YaHei",sans-serif';
-    ctx.fillText(rows[i].k, cx0 + 24, ry);
+    ctx.font = '600 12.5px "PingFang SC","Microsoft YaHei",sans-serif';
+    ctx.fillText(rows[i].k, cx0 + 22, ry);
 
-    var bx = cx0 + 24, by = ry + 10, bw = cw - 94, bh = 9;
+    var bx = cx0 + 22, by = ry + 8, bw = cw - 90, bh = 8;
     ctx.fillStyle = 'rgba(58,33,25,0.09)';
-    roundRect(ctx, bx, by, bw, bh, 4.5); ctx.fill();
+    roundRect(ctx, bx, by, bw, bh, 4); ctx.fill();
     var vw = bw * (rows[i].v / 100) * t;
     if (vw > 1) {
       ctx.fillStyle = rows[i].c;
-      roundRect(ctx, bx, by, vw, bh, 4.5); ctx.fill();
+      roundRect(ctx, bx, by, vw, bh, 4); ctx.fill();
     }
     ctx.textAlign = 'right';
     ctx.fillStyle = '#3a2119';
-    ctx.font = '700 14.5px "PingFang SC","Microsoft YaHei",sans-serif';
-    ctx.fillText(Math.round(rows[i].v * t) + '%', cx0 + cw - 24, ry + 18);
+    ctx.font = '700 14px "PingFang SC","Microsoft YaHei",sans-serif';
+    ctx.fillText(Math.round(rows[i].v * t) + '%', cx0 + cw - 22, ry + 16);
   }
 
   // 男朋友结语气泡
   ctx.fillStyle = 'rgba(240,226,212,0.55)';
-  roundRect(ctx, cx0 + 20, cy0 + 438, cw - 40, 58, 14); ctx.fill();
+  roundRect(ctx, cx0 + 18, cy0 + 492, cw - 36, 56, 14); ctx.fill();
   ctx.textAlign = 'center';
   ctx.fillStyle = '#4d3024';
-  ctx.font = '13px "PingFang SC","Microsoft YaHei",sans-serif';
-  wrapText(m.reaction, W * 0.5, cy0 + 462, cw - 68, 20);
+  ctx.font = '12.5px "PingFang SC","Microsoft YaHei",sans-serif';
+  wrapText(m.reaction, W * 0.5, cy0 + 515, cw - 64, 19);
 
   // 按钮
-  var by2 = cy0 + ch - 64;
+  var by2 = cy0 + ch - 62;
   var hasNext = S.level < LEVELS.length - 1;
-  var bNext = { x: cx0 + 20, y: by2, w: (cw - 52) * 0.58, h: 44 };
-  var bHome = { x: bNext.x + bNext.w + 12, y: by2, w: (cw - 52) * 0.42, h: 44 };
+  var bNext = { x: cx0 + 18, y: by2, w: (cw - 48) * 0.58, h: 44 };
+  var bHome = { x: bNext.x + bNext.w + 12, y: by2, w: (cw - 48) * 0.42, h: 44 };
   S.ui.resultNext = bNext;
   S.ui.resultHome = bHome;
   S.ui.resultReplay = null;
 
-  ctx.fillStyle = '#efc086';
+  ctx.fillStyle = S.customLevel ? '#9eead0' : '#efc086';
   roundRect(ctx, bNext.x, bNext.y, bNext.w, bNext.h, 22); ctx.fill();
-  ctx.fillStyle = '#3a2119';
+  ctx.fillStyle = S.customLevel ? '#1c3e30' : '#3a2119';
   ctx.font = '600 15px "PingFang SC","Microsoft YaHei",sans-serif';
-  ctx.fillText(hasNext ? '下一关护理' : '再护理一遍', bNext.x + bNext.w * 0.5, bNext.y + 27);
+  var nextLabel = S.customLevel ? '下一位随机客人' : (hasNext ? '下一关护理' : '再护理一遍');
+  ctx.fillText(nextLabel, bNext.x + bNext.w * 0.5, bNext.y + 27);
 
   ctx.strokeStyle = 'rgba(58,33,25,0.28)';
   ctx.lineWidth = 1.4;
@@ -4635,18 +5020,31 @@ function loop(ts) {
   if (S.phase === 'play' && S.endAt && S.t >= S.endAt) startWash();
   if (S.phase === 'result') S.resultT = Math.min(1, S.resultT + dt * 2.4);
 
+  if (S.phase === 'play' || S.phase === 'wash') {
+    S.spaDropT -= dt;
+    if (S.spaDropT <= 0) {
+      S.spaDropT = 7.5 + Math.random() * 5.5;
+      Audio.spaDrop();
+    }
+  }
+
   // 绘制
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
   if (S.phase === 'title') {
     drawTitle();
   } else {
-    var br = Math.sin(S.t * 1.6) * 0.55; // 轻柔自然呼吸感
+    // 微妙自然呼吸起伏（3.8秒柔和吸呼周期：面部微微膨胀+轻柔起伏，营造活生生躺卧感）
+    var breathWave = Math.sin(S.t * 1.65) * 0.65 + Math.sin(S.t * 3.3 - 0.6) * 0.18;
+    var breathScale = 1 + breathWave * 0.0042;
+    var br = breathWave * 1.15;
     var sx = S.shakeAmt ? (Math.random() - 0.5) * S.shakeAmt : 0;
     var sy = S.shakeAmt ? (Math.random() - 0.5) * S.shakeAmt : 0;
 
     ctx.save();
-    ctx.translate(sx, br + sy);
-    ctx.drawImage(S.washDone ? skinCleanCanvas : skinCanvas, 0, -2, W, H + 4);
+    ctx.translate(W * 0.5 + sx, H * 0.5 + br + sy);
+    ctx.scale(breathScale, breathScale);
+    ctx.translate(-W * 0.5, -H * 0.5);
+    ctx.drawImage(S.washDone ? skinCleanCanvas : skinCanvas, 0, -4, W, H + 8);
     drawSkinDeformation();
     drawBlemishes();
     if (S.phase === 'wash') drawWashLayer();
@@ -4664,7 +5062,7 @@ function loop(ts) {
   requestAnimationFrame(loop);
 }
 
-// 调试/快捷跳关支持（?lv=0..5）
+// 调试/快捷跳关支持（?lv=0..7）
 fit();
 (function boot() {
   try {
@@ -4674,7 +5072,7 @@ fit();
       if (isFinite(lv) && lv >= 0 && lv < LEVELS.length) startLevel(lv);
     }
   } catch (e) {}
-  window.__skinCare = { startLevel: startLevel, startWash: startWash, finishToResult: finishToResult, goTitle: function () { S.phase = 'title'; }, state: S };
+  window.__skinCare = { startLevel: startLevel, startEndless: startEndlessLevel, startWash: startWash, finishToResult: finishToResult, goTitle: function () { S.phase = 'title'; }, state: S };
 })();
 
 requestAnimationFrame(loop);
