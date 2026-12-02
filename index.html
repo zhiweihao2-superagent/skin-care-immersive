@@ -678,39 +678,93 @@ function buildSkinForLevel(L) {
     c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fill();
   }
 
-  // 3. 有机皮肤微颗粒肌理（打破廉价塑料平滑感）
+  // 3. 有机皮肤微颗粒 + 皮沟微网纹（打破平面塑料感，呈现真实人体微距肤质）
   c.save();
-  for (var g = 0; g < 1600; g++) {
+  for (var g = 0; g < 1800; g++) {
     var gx = rnd() * W, gy = rnd() * H;
     var light = rnd() > 0.5;
-    c.fillStyle = light ? 'rgba(255,246,236,0.06)' : 'rgba(154,94,72,0.05)';
+    c.fillStyle = light ? 'rgba(255,246,236,0.065)' : 'rgba(154,94,72,0.055)';
     c.fillRect(gx, gy, 1.4, 1.4);
+  }
+  // 极细的皮肤菱形皮沟纹路（微距镜头下的真实表皮质感）
+  c.strokeStyle = 'rgba(150,92,68,0.045)';
+  c.lineWidth = 0.6;
+  for (var m = 0; m < 140; m++) {
+    var mx = rnd() * W, my = 110 + rnd() * (H - 170);
+    var mlen = 16 + rnd() * 26;
+    var mang = (m % 2 === 0 ? 0.52 : -0.58) + (rnd() - 0.5) * 0.25;
+    c.beginPath();
+    c.moveTo(mx, my);
+    c.quadraticCurveTo(mx + Math.cos(mang) * mlen * 0.5, my + Math.sin(mang) * mlen * 0.5 + 1.5,
+      mx + Math.cos(mang) * mlen, my + Math.sin(mang) * mlen);
+    c.stroke();
   }
   c.restore();
 
-  // 4. 人脸局部解剖光影（让玩家一眼看出“这是谁的哪个部位”）
+  // 4. 人脸局部解剖光影（更真实可辨的五官结构）
   drawAnatomyBackdrop(c, area, rnd);
 
-  // 5. 真实感毛孔点阵（鼻翼/T区更明显，避开患处中心 22px）
-  var poreDensity = (area === 'nose' || area === 'wing') ? 34 : 22;
-  var cell = Math.sqrt(10000 / poreDensity);
+  // 4.5 真实自然肤质瑕疵：浅痘坑（3D凹凸光影）与极淡陈年痘印（让皮肤像真人而不是假人）
   var spots = L ? L.targets : [];
+  function farFromTargets(x, y, minD) {
+    for (var si = 0; si < spots.length; si++) {
+      if (Math.hypot(x - spots[si].x, y - spots[si].y) < minD) return false;
+    }
+    return true;
+  }
+  var scarCount = (area === 'chin' || area === 'cheek' || area === 'wing' || area === 'mouth') ? 16 : 9;
+  c.save();
+  for (var sc = 0; sc < scarCount; sc++) {
+    var sx = 28 + rnd() * (W - 56), sy = 155 + rnd() * (H - 270);
+    if (!farFromTargets(sx, sy, 32)) continue;
+    var sr = 3.2 + rnd() * 5.8;
+    var srot = rnd() * Math.PI;
+    c.save();
+    c.translate(sx, sy);
+    c.rotate(srot);
+    // 左上内壁凹陷暗影（左上主光源下的真实3D痘坑）
+    var pitSh = c.createRadialGradient(-sr * 0.22, -sr * 0.22, 0.5, 0, 0, sr);
+    pitSh.addColorStop(0, 'rgba(132,76,56,0.22)');
+    pitSh.addColorStop(0.62, 'rgba(154,94,72,0.10)');
+    pitSh.addColorStop(1, 'rgba(154,94,72,0)');
+    c.fillStyle = pitSh;
+    c.beginPath(); c.ellipse(0, 0, sr, sr * 0.78, 0, 0, Math.PI * 2); c.fill();
+    // 右下坑沿反光高光（立体凹陷感的关键！）
+    c.strokeStyle = 'rgba(255,244,234,0.26)';
+    c.lineWidth = 1.1;
+    c.beginPath(); c.ellipse(0, 0, sr * 0.85, sr * 0.68, 0, 0.2, Math.PI * 0.85); c.stroke();
+    c.restore();
+  }
+  // 淡陈年红褐痘印（轻微自然肤色不均）
+  for (var pm = 0; pm < 8; pm++) {
+    var pmx = 34 + rnd() * (W - 68), pmy = 165 + rnd() * (H - 280);
+    if (!farFromTargets(pmx, pmy, 34)) continue;
+    var pmr = 6 + rnd() * 9;
+    var pmg = c.createRadialGradient(pmx, pmy, 1, pmx, pmy, pmr);
+    pmg.addColorStop(0, 'rgba(182,102,88,0.13)');
+    pmg.addColorStop(0.6, 'rgba(182,102,88,0.05)');
+    pmg.addColorStop(1, 'rgba(182,102,88,0)');
+    c.fillStyle = pmg;
+    c.beginPath(); c.arc(pmx, pmy, pmr, 0, Math.PI * 2); c.fill();
+  }
+  c.restore();
+
+  // 5. 多尺度真实感 3D 毛孔点阵（鼻翼/T区更明显，带微小内阴影与下缘反光）
+  var poreDensity = (area === 'nose' || area === 'wing') ? 40 : 24;
+  var cell = Math.sqrt(10000 / poreDensity);
   for (var px0 = 0; px0 < W; px0 += cell) {
     for (var py0 = 0; py0 < H; py0 += cell) {
       var px = px0 + rnd() * cell, py = py0 + rnd() * cell;
       if (py < 95) continue;
-      var skip = false;
-      for (var si = 0; si < spots.length; si++) {
-        if (Math.hypot(px - spots[si].x, py - spots[si].y) < 20) { skip = true; break; }
-      }
-      if (skip) continue;
-      var pr = 0.65 + rnd() * 0.95;
-      var pa = (area === 'nose' || area === 'wing') ? (0.09 + rnd() * 0.11) : (0.06 + rnd() * 0.08);
-      c.fillStyle = 'rgba(156,100,76,' + pa.toFixed(3) + ')';
+      if (!farFromTargets(px, py, 22)) continue;
+      var big = (area === 'nose' || area === 'wing') && rnd() < 0.22;
+      var pr = big ? (1.4 + rnd() * 1.1) : (0.65 + rnd() * 0.9);
+      var pa = big ? (0.18 + rnd() * 0.12) : ((area === 'nose' || area === 'wing') ? (0.10 + rnd() * 0.11) : (0.065 + rnd() * 0.08));
+      c.fillStyle = 'rgba(142,86,64,' + pa.toFixed(3) + ')';
       c.beginPath(); c.arc(px, py, pr, 0, Math.PI * 2); c.fill();
-      if (rnd() < 0.35) {
-        c.fillStyle = 'rgba(255,246,238,' + (pa * 0.7).toFixed(3) + ')';
-        c.beginPath(); c.arc(px - pr * 0.5, py - pr * 0.5, pr * 0.55, 0, Math.PI * 2); c.fill();
+      if (big || rnd() < 0.42) {
+        c.fillStyle = 'rgba(255,246,238,' + (pa * 0.85).toFixed(3) + ')';
+        c.beginPath(); c.arc(px + pr * 0.45, py + pr * 0.48, pr * 0.52, 0, Math.PI * 2); c.fill();
       }
     }
   }
@@ -852,45 +906,71 @@ function drawAnatomyBackdrop(c, area, rnd) {
     c.fillStyle = tipHi;
     c.beginPath(); c.arc(195, 515, 120, 0, Math.PI * 2); c.fill();
 
-    // 柔和鼻翼沟与鼻头下缘微影
-    c.filter = 'blur(15px)';
-    c.strokeStyle = 'rgba(142,82,60,0.22)';
+    // 柔和鼻翼沟与鼻头下缘微影 + 逼真鼻孔弧形暗影
+    c.filter = 'blur(14px)';
+    c.strokeStyle = 'rgba(136,76,56,0.28)';
     c.lineWidth = 14;
     c.lineCap = 'round';
     c.beginPath();
-    c.moveTo(64, 445); c.quadraticCurveTo(36, 550, 88, 645);
-    c.moveTo(326, 445); c.quadraticCurveTo(354, 550, 302, 645);
+    c.moveTo(62, 445); c.quadraticCurveTo(34, 550, 86, 650);
+    c.moveTo(328, 445); c.quadraticCurveTo(356, 550, 304, 650);
     c.stroke();
-    c.strokeStyle = 'rgba(130,72,54,0.18)';
-    c.lineWidth = 20;
+    c.strokeStyle = 'rgba(120,64,46,0.24)';
+    c.lineWidth = 18;
     c.beginPath();
-    c.moveTo(118, 678); c.quadraticCurveTo(195, 712, 272, 678);
+    c.moveTo(114, 682); c.quadraticCurveTo(195, 718, 276, 682);
     c.stroke();
+    // 底部左右鼻孔弧影（一眼认出“这是真实的鼻尖特写”）
+    c.fillStyle = 'rgba(72,36,26,0.44)';
+    c.beginPath(); c.ellipse(122, 694, 34, 15, -0.24, 0, Math.PI * 2); c.fill();
+    c.beginPath(); c.ellipse(268, 694, 34, 15, 0.24, 0, Math.PI * 2); c.fill();
     c.filter = 'none';
   } else if (area === 'chin') {
-    // 顶部自然衔接的下唇柔焦轮廓（延伸至画布顶部，无生硬平边）
+    // 顶部逼真的自然下唇（饱满唇肉 + 柔和唇线 + 细微竖向唇纹 + 润泽唇光）
     c.save();
-    c.translate(195, 155);
-    c.scale(1.45, 0.72);
-    var lipG = c.createRadialGradient(0, 0, 20, 0, 0, 145);
-    lipG.addColorStop(0, 'rgba(196,98,92,0.40)');
-    lipG.addColorStop(0.55, 'rgba(212,116,108,0.22)');
-    lipG.addColorStop(0.85, 'rgba(218,132,122,0.06)');
-    lipG.addColorStop(1, 'rgba(218,132,122,0)');
-    c.fillStyle = lipG;
-    c.beginPath(); c.arc(0, 0, 145, 0, Math.PI * 2); c.fill();
+    c.filter = 'blur(5px)';
+    var lipFill = c.createLinearGradient(0, 125, 0, 268);
+    lipFill.addColorStop(0, 'rgba(176,84,78,0.62)');
+    lipFill.addColorStop(0.55, 'rgba(206,108,100,0.52)');
+    lipFill.addColorStop(0.9, 'rgba(214,124,114,0.22)');
+    lipFill.addColorStop(1, 'rgba(214,124,114,0)');
+    c.fillStyle = lipFill;
+    c.beginPath();
+    c.moveTo(30, 140);
+    c.bezierCurveTo(95, 255, 295, 255, 360, 140);
+    c.lineTo(360, 95); c.lineTo(30, 95);
+    c.closePath();
+    c.fill();
+    c.filter = 'none';
+
+    // 唇中微润高光 + 极细自然竖向唇纹
+    var lipHi = c.createRadialGradient(195, 206, 6, 195, 206, 72);
+    lipHi.addColorStop(0, 'rgba(255,234,228,0.34)');
+    lipHi.addColorStop(1, 'rgba(255,234,228,0)');
+    c.fillStyle = lipHi;
+    c.beginPath(); c.ellipse(195, 206, 72, 22, 0, 0, Math.PI * 2); c.fill();
+
+    c.strokeStyle = 'rgba(136,58,54,0.14)';
+    c.lineWidth = 0.9;
+    for (var lv = -5; lv <= 5; lv++) {
+      var lx = 195 + lv * 22;
+      c.beginPath();
+      c.moveTo(lx, 172);
+      c.quadraticCurveTo(lx + lv * 1.5, 204, lx + lv * 0.8, 232);
+      c.stroke();
+    }
     c.restore();
 
-    // 颏唇沟极柔和过渡凹影
+    // 颏唇沟立体凹影
     c.save();
-    c.translate(195, 318);
-    c.scale(1.5, 0.28);
-    var creaseG = c.createRadialGradient(0, 0, 8, 0, 0, 105);
-    creaseG.addColorStop(0, 'rgba(148,88,68,0.22)');
-    creaseG.addColorStop(0.65, 'rgba(148,88,68,0.07)');
+    c.translate(195, 306);
+    c.scale(1.55, 0.30);
+    var creaseG = c.createRadialGradient(0, 0, 8, 0, 0, 108);
+    creaseG.addColorStop(0, 'rgba(138,78,58,0.28)');
+    creaseG.addColorStop(0.65, 'rgba(148,88,68,0.09)');
     creaseG.addColorStop(1, 'rgba(148,88,68,0)');
     c.fillStyle = creaseG;
-    c.beginPath(); c.arc(0, 0, 105, 0, Math.PI * 2); c.fill();
+    c.beginPath(); c.arc(0, 0, 108, 0, Math.PI * 2); c.fill();
     c.restore();
 
     // 下巴圆润高光
@@ -2141,6 +2221,47 @@ function drawDryskin(h) {
   ctx.restore();
 }
 
+/* 真实 3D 毛孔深坑/痘坑 + 动态弹性收缩渲染器
+   - 刚挤出/拔塞时：毛孔仍处于扩张状态（立体深阴影 + 右下缘受光高光唇边 + 微红泛晕）
+   - 随后 4.5 秒内缓慢弹性回缩，但不会魔术般抹平，始终保留真实紧致毛孔/浅痘坑，直到洁面收尾 */
+function drawPoreCrater(x, y, baseR, depth, doneT, minScale) {
+  var t = clamp(doneT / 4.5, 0, 1);
+  // 欠阻尼弹性回缩曲线：先微扩一点再缓慢收紧
+  var ease = 1 - Math.pow(1 - t, 2.4);
+  var washTighten = (S.phase === 'wash' && S.wash) ? (1 - S.wash.cov * 0.25) : 1;
+  var scale = lerp(1.08, minScale || 0.48, ease) * washTighten;
+  var r = baseR * scale;
+  var redAlpha = lerp(0.32, 0.10, ease) * washTighten;
+
+  ctx.save();
+  // 1. 刚拔完/挤完周边的微红充血圈
+  var flush = ctx.createRadialGradient(x, y, r * 0.5, x, y, r * 2.3);
+  flush.addColorStop(0, 'rgba(196,94,78,' + redAlpha.toFixed(3) + ')');
+  flush.addColorStop(1, 'rgba(196,94,78,0)');
+  ctx.fillStyle = flush;
+  ctx.beginPath(); ctx.arc(x, y, r * 2.3, 0, Math.PI * 2); ctx.fill();
+
+  // 2. 外圈微隆起的受压坑沿
+  ctx.strokeStyle = 'rgba(255,244,234,' + (0.42 * (1 - ease * 0.35)).toFixed(3) + ')';
+  ctx.lineWidth = Math.max(1.1, r * 0.22);
+  ctx.beginPath(); ctx.arc(x + r * 0.08, y + r * 0.08, r * 1.05, 0.15, Math.PI * 0.92); ctx.stroke();
+
+  // 3. 深邃立体镂空坑洞（左上内壁深影 + 底部深红褐孔底）
+  var hole = ctx.createRadialGradient(x - r * 0.28, y - r * 0.28, r * 0.08, x, y, r);
+  hole.addColorStop(0, 'rgba(48,20,14,' + (0.82 * depth).toFixed(3) + ')');
+  hole.addColorStop(0.55, 'rgba(98,46,34,' + (0.64 * depth).toFixed(3) + ')');
+  hole.addColorStop(0.88, 'rgba(148,86,66,' + (0.36 * depth).toFixed(3) + ')');
+  hole.addColorStop(1, 'rgba(148,86,66,0)');
+  ctx.fillStyle = hole;
+  ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+
+  // 4. 坑口左上内边缘锐利暗线（强化 3D 凹陷感）
+  ctx.strokeStyle = 'rgba(62,28,18,' + (0.48 * depth).toFixed(3) + ')';
+  ctx.lineWidth = Math.max(0.9, r * 0.15);
+  ctx.beginPath(); ctx.arc(x, y, r * 0.88, Math.PI * 1.05, Math.PI * 1.92); ctx.stroke();
+  ctx.restore();
+}
+
 function drawGiantBlackhead(h) {
   ctx.save();
   var r = h.size || 13.5;
@@ -2148,33 +2269,36 @@ function drawGiantBlackhead(h) {
   var y = h.y;
 
   if (h.done) {
-    // 陈年黑头拔塞后留下一个清晰干净的深毛孔，随后优雅收缩
-    var shrink = Math.max(0.32, 1 - h.doneT * 0.35);
-    var fade = Math.max(0.28, 1 - h.doneT * 0.32);
-    var pit = ctx.createRadialGradient(x, y, 0.5, x, y, r * 0.72 * shrink);
-    pit.addColorStop(0, 'rgba(98,54,40,' + (0.62 * fade).toFixed(3) + ')');
-    pit.addColorStop(0.65, 'rgba(154,96,76,' + (0.32 * fade).toFixed(3) + ')');
-    pit.addColorStop(1, 'rgba(154,96,76,0)');
-    ctx.fillStyle = pit;
-    ctx.beginPath(); ctx.arc(x, y, r * 0.72 * shrink, 0, Math.PI * 2); ctx.fill();
+    // 巨型黑头拔塞后：清晰可见的深毛孔空洞，4.5 秒内弹性缓慢收缩（绝不凭空抹平！）
+    drawPoreCrater(x, y, r * 0.82, 1.0, h.doneT, 0.54);
     ctx.restore();
     return;
   }
 
-  // 扩张毛孔外圈微红隆起
-  var rim = ctx.createRadialGradient(x, y, r * 0.5, x, y, r * 2.2);
-  rim.addColorStop(0, 'rgba(176,96,76,' + (0.28 + h.red * 0.25).toFixed(3) + ')');
-  rim.addColorStop(1, 'rgba(176,96,76,0)');
-  ctx.fillStyle = rim;
-  ctx.beginPath(); ctx.arc(x, y, r * 2.2, 0, Math.PI * 2); ctx.fill();
+  // 拔塞过程中毛孔口明显动态扩张（1.0x -> 1.38x）
+  var extP = h.soft ? clamp((h.p - 0.35) / 0.65, 0, 1) : 0;
+  var dilate = 1 + extP * 0.36 + (h.held ? 0.08 : 0);
+  var dr = r * dilate;
 
-  // 深扩张毛孔口
-  var pore = ctx.createRadialGradient(x - 2, y - 2, 1, x, y, r * 1.15);
-  pore.addColorStop(0, '#3e241b');
+  // 扩张毛孔外圈微红隆起
+  var rim = ctx.createRadialGradient(x, y, dr * 0.5, x, y, dr * 2.2);
+  rim.addColorStop(0, 'rgba(182,92,74,' + (0.28 + extP * 0.20 + h.red * 0.25).toFixed(3) + ')');
+  rim.addColorStop(1, 'rgba(182,92,74,0)');
+  ctx.fillStyle = rim;
+  ctx.beginPath(); ctx.arc(x, y, dr * 2.2, 0, Math.PI * 2); ctx.fill();
+
+  // 动态扩张的深毛孔口 + 受拉紧绷的高光唇边
+  var pore = ctx.createRadialGradient(x - 2, y - 2, 1, x, y, dr * 1.15);
+  pore.addColorStop(0, '#361e16');
   pore.addColorStop(0.72, '#8c5640');
   pore.addColorStop(1, 'rgba(200,140,114,0)');
   ctx.fillStyle = pore;
-  ctx.beginPath(); ctx.arc(x, y, r * 1.15, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(x, y, dr * 1.15, 0, Math.PI * 2); ctx.fill();
+  if (extP > 0.05) {
+    ctx.strokeStyle = 'rgba(255,244,234,' + (0.35 * extP).toFixed(3) + ')';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath(); ctx.arc(x, y, dr * 1.02, 0.2, Math.PI * 0.9); ctx.stroke();
+  }
 
   // 未软化前的硬角质环
   if (!h.soft) {
@@ -2184,7 +2308,6 @@ function drawGiantBlackhead(h) {
   }
 
   // 拔塞进度：一根粗实的长条角质硬栓缓缓拔出！
-  var extP = h.soft ? clamp((h.p - 0.35) / 0.65, 0, 1) : 0;
   var extLen = extP * 44;
   var ex = x + h.gx * extLen;
   var ey = y + h.gy * extLen;
@@ -2372,14 +2495,8 @@ function drawBlackhead(h) {
   ctx.save();
   var r = h.size;
   if (h.done) {
-    // 清理完留下的干净通透毛孔，逐渐收细
-    var shrink = Math.max(0.35, 1 - h.doneT * 0.45);
-    var fade = Math.max(0.25, 1 - h.doneT * 0.4);
-    ctx.fillStyle = 'rgba(155,102,82,' + (0.34 * fade).toFixed(3) + ')';
-    ctx.beginPath(); ctx.arc(h.x, h.y, r * 0.48 * shrink, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = 'rgba(255,244,235,' + (0.28 * fade).toFixed(3) + ')';
-    ctx.lineWidth = 1;
-    ctx.beginPath(); ctx.arc(h.x, h.y, r * 0.56 * shrink, 0.2, 2.4); ctx.stroke();
+    // 清理完留下的真实立体空毛孔，随后 4.5 秒内自然弹性收缩
+    drawPoreCrater(h.x, h.y, r * (h.fused ? 0.72 : 0.62), h.fused ? 0.9 : 0.75, h.doneT, 0.44);
     ctx.restore();
     return;
   }
@@ -2467,16 +2584,18 @@ function drawPimple(h) {
   var y = h.y;
 
   if (h.done) {
-    var fade = Math.max(0, 1 - h.doneT * 0.55);
-    if (fade > 0.02) {
-      var g = ctx.createRadialGradient(x, y, 1, x, y, r * 1.45);
-      g.addColorStop(0, 'rgba(208,128,112,' + (0.22 * fade).toFixed(3) + ')');
-      g.addColorStop(1, 'rgba(208,128,112,0)');
-      ctx.fillStyle = g;
-      ctx.beginPath(); ctx.arc(x, y, r * 1.45, 0, Math.PI * 2); ctx.fill();
-      // 刚挤完痘根留下的干净小毛孔，柔和收细
-      ctx.fillStyle = 'rgba(142,84,66,' + (0.28 * fade).toFixed(3) + ')';
-      ctx.beginPath(); ctx.arc(x, y, 2.8 * fade + 0.8, 0, Math.PI * 2); ctx.fill();
+    if (h.state === 'mature') {
+      // 大痘挤完痘根后：留下真实的 3D 凹陷痘坑/敞开毛孔，缓慢弹性回缩
+      drawPoreCrater(x, y, r * 0.62, 0.92, h.doneT, 0.50);
+    } else {
+      var fade = Math.max(0, 1 - h.doneT * 0.45);
+      if (fade > 0.02) {
+        var g = ctx.createRadialGradient(x, y, 1, x, y, r * 1.45);
+        g.addColorStop(0, 'rgba(208,128,112,' + (0.22 * fade).toFixed(3) + ')');
+        g.addColorStop(1, 'rgba(208,128,112,0)');
+        ctx.fillStyle = g;
+        ctx.beginPath(); ctx.arc(x, y, r * 1.45, 0, Math.PI * 2); ctx.fill();
+      }
     }
     ctx.restore();
     return;
