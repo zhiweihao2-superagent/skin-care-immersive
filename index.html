@@ -97,11 +97,75 @@ function vibrate(pat) {
   try { if (navigator.vibrate) navigator.vibrate(pat); } catch (e) {}
 }
 
+/* ---------------------------------------------------------------- 平台适配与微信小游戏广告层 */
+var Platform = {
+  isWeChat: typeof wx !== 'undefined' && typeof wx.getSystemInfoSync === 'function',
+  getStorage: function (k) {
+    try {
+      if (this.isWeChat && wx.getStorageSync) return wx.getStorageSync(k) || '';
+      return localStorage.getItem(k) || '';
+    } catch (e) { return ''; }
+  },
+  setStorage: function (k, v) {
+    try {
+      if (this.isWeChat && wx.setStorageSync) { wx.setStorageSync(k, v); return; }
+      localStorage.setItem(k, v);
+    } catch (e) {}
+  }
+};
+
+var AdManager = (function () {
+  var cfg = { rewardedAdUnitId: '', interstitialAdUnitId: '' };
+  var rewardAd = null, interAd = null, lastInterT = 0;
+  return {
+    init: function (opts) {
+      if (opts) {
+        cfg.rewardedAdUnitId = opts.rewardedAdUnitId || '';
+        cfg.interstitialAdUnitId = opts.interstitialAdUnitId || '';
+      }
+      if (Platform.isWeChat && cfg.rewardedAdUnitId && wx.createRewardedVideoAd) {
+        rewardAd = wx.createRewardedVideoAd({ adUnitId: cfg.rewardedAdUnitId });
+        rewardAd.onError(function () {});
+      }
+      if (Platform.isWeChat && cfg.interstitialAdUnitId && wx.createInterstitialAd) {
+        interAd = wx.createInterstitialAd({ adUnitId: cfg.interstitialAdUnitId });
+        interAd.onError(function () {});
+      }
+    },
+    showRewarded: function (onReward, onCancel) {
+      if (rewardAd) {
+        var handler = function (res) {
+          rewardAd.offClose(handler);
+          if (!res || res.isEnded) { if (onReward) onReward(); }
+          else if (onCancel) onCancel();
+        };
+        rewardAd.onClose(handler);
+        rewardAd.show().catch(function () {
+          rewardAd.load().then(function () { return rewardAd.show(); }).catch(function () {
+            if (onCancel) onCancel();
+          });
+        });
+      } else {
+        // Web 预览环境直通回调，方便开发测试
+        if (onReward) onReward();
+      }
+    },
+    showInterstitial: function () {
+      var now = Date.now();
+      if (now - lastInterT < 60000) return; // 60 秒冷却防打扰
+      if (interAd) {
+        lastInterT = now;
+        interAd.show().catch(function () {});
+      }
+    }
+  };
+})();
+
 /* ---------------------------------------------------------------- 存档 */
 function loadSave() {
   try {
-    var raw = localStorage.getItem(STORAGE_KEY);
-    var d = raw ? JSON.parse(raw) : { stars: {}, best: {}, endlessCount: 0, perfectTypes: {} };
+    var raw = Platform.getStorage(STORAGE_KEY);
+    var d = raw ? (typeof raw === 'string' ? JSON.parse(raw) : raw) : { stars: {}, best: {}, endlessCount: 0, perfectTypes: {} };
     if (!d.stars) d.stars = {};
     if (!d.best) d.best = {};
     if (!d.endlessCount) d.endlessCount = 0;
@@ -113,7 +177,7 @@ function savePerfectTrophy(type) {
   try {
     var d = loadSave();
     d.perfectTypes[type] = (d.perfectTypes[type] || 0) + 1;
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(d));
+    Platform.setStorage(STORAGE_KEY, JSON.stringify(d));
   } catch (e) {}
 }
 function getPerfectCollectionCount(save) {
@@ -129,7 +193,7 @@ function saveProgress(levelId, stars, score) {
       d.stars[levelId] = Math.max(d.stars[levelId] || 0, stars);
       d.best[levelId] = Math.max(d.best[levelId] || 0, score);
     }
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(d));
+    Platform.setStorage(STORAGE_KEY, JSON.stringify(d));
   } catch (e) {}
 }
 function isLevelUnlocked(idx, save) {
@@ -754,44 +818,79 @@ function drawSkinDeformation() {
     var x = pf.x, y = pf.y, R = pf.radius, d = pf.depth;
     ctx.save();
     if (pf.mode === 'press') {
-      // 柔和的按压皮肤泛红（充血感）
-      var flush = ctx.createRadialGradient(x, y, R * 0.15, x, y, R * 1.45);
-      flush.addColorStop(0, 'rgba(210,115,96,' + (0.16 * d).toFixed(3) + ')');
-      flush.addColorStop(0.65, 'rgba(210,115,96,' + (0.06 * d).toFixed(3) + ')');
-      flush.addColorStop(1, 'rgba(210,115,96,0)');
+      // 1) 柔和的按压皮肤泛红（四周充血）
+      var flush = ctx.createRadialGradient(x, y, R * 0.15, x, y, R * 1.55);
+      flush.addColorStop(0, 'rgba(210,112,92,' + (0.18 * d).toFixed(3) + ')');
+      flush.addColorStop(0.62, 'rgba(210,112,92,' + (0.07 * d).toFixed(3) + ')');
+      flush.addColorStop(1, 'rgba(210,112,92,0)');
       ctx.fillStyle = flush;
-      ctx.beginPath(); ctx.arc(x, y, R * 1.45, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(x, y, R * 1.55, 0, Math.PI * 2); ctx.fill();
 
-      // 凹陷顶部内阴影（光从左上方打来）
-      var sh = ctx.createRadialGradient(x - R * 0.18, y - R * 0.18, R * 0.1, x, y, R);
-      sh.addColorStop(0, 'rgba(130,72,52,' + (0.20 * d).toFixed(3) + ')');
-      sh.addColorStop(0.55, 'rgba(145,84,62,' + (0.09 * d).toFixed(3) + ')');
+      // 2) 粉刺环下压瞬间的皮肤凹陷发白压痕环（真实受力失血泛白！）
+      ctx.strokeStyle = 'rgba(255,244,234,' + (0.34 * d).toFixed(3) + ')';
+      ctx.lineWidth = Math.max(2.5, R * 0.22);
+      ctx.beginPath(); ctx.arc(x, y, R * 0.72, 0, Math.PI * 2); ctx.stroke();
+
+      // 3) 凹陷槽内阴影
+      var sh = ctx.createRadialGradient(x - R * 0.15, y - R * 0.15, R * 0.12, x, y, R * 0.96);
+      sh.addColorStop(0, 'rgba(126,68,48,' + (0.26 * d).toFixed(3) + ')');
+      sh.addColorStop(0.55, 'rgba(145,84,62,' + (0.12 * d).toFixed(3) + ')');
       sh.addColorStop(1, 'rgba(145,84,62,0)');
       ctx.fillStyle = sh;
-      ctx.beginPath(); ctx.arc(x, y, R, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(x, y, R * 0.96, 0, Math.PI * 2); ctx.fill();
 
-      // 右下缘微亮反光（皮肤受压隆起的边缘）
-      var hi = ctx.createRadialGradient(x + R * 0.32, y + R * 0.32, 1, x + R * 0.28, y + R * 0.28, R * 0.72);
-      hi.addColorStop(0, 'rgba(255,244,234,' + (0.22 * d).toFixed(3) + ')');
-      hi.addColorStop(1, 'rgba(255,244,234,0)');
-      ctx.fillStyle = hi;
-      ctx.beginPath(); ctx.arc(x + R * 0.25, y + R * 0.25, R * 0.72, 0, Math.PI * 2); ctx.fill();
+      // 4) 环心微微鼓起的皮肉高光（挤出张力感）
+      var mound = ctx.createRadialGradient(x - 2, y - 2, 1, x, y, R * 0.48);
+      mound.addColorStop(0, 'rgba(255,246,236,' + (0.32 * d).toFixed(3) + ')');
+      mound.addColorStop(1, 'rgba(255,246,236,0)');
+      ctx.fillStyle = mound;
+      ctx.beginPath(); ctx.arc(x, y, R * 0.48, 0, Math.PI * 2); ctx.fill();
     } else {
-      // 拔毛时毛囊被微微拉起的“小皮肤山丘”
-      var tx = x + pf.pullX, ty = y + pf.pullY;
-      var tent = ctx.createRadialGradient(tx - 3, ty - 4, 1, tx, ty, R * 0.95);
-      tent.addColorStop(0, 'rgba(255,242,230,' + (0.30 * d).toFixed(3) + ')');
-      tent.addColorStop(0.45, 'rgba(232,162,138,' + (0.14 * d).toFixed(3) + ')');
-      tent.addColorStop(1, 'rgba(180,104,84,0)');
-      ctx.fillStyle = tent;
-      ctx.beginPath(); ctx.arc(tx, ty, R * 0.95, 0, Math.PI * 2); ctx.fill();
+      // 拔毛/拔大黑头时毛孔口被拉起的「3D 弹性小帐篷」
+      var px = pf.pullX * 1.45, py = pf.pullY * 1.45;
+      var plen = Math.hypot(px, py) || 1;
+      var nx = -py / plen, ny = px / plen;
+      var baseW = R * 0.56;
+      var tx = x + px, ty = y + py;
 
-      // 拉扯侧的细微暗影
-      var tsh = ctx.createRadialGradient(x - pf.pullX * 0.6, y - pf.pullY * 0.6, 1, x, y, R * 0.75);
-      tsh.addColorStop(0, 'rgba(138,76,56,' + (0.18 * d).toFixed(3) + ')');
-      tsh.addColorStop(1, 'rgba(138,76,56,0)');
-      ctx.fillStyle = tsh;
-      ctx.beginPath(); ctx.arc(x, y, R * 0.75, 0, Math.PI * 2); ctx.fill();
+      // 小帐篷皮肤锥体（受光面柔亮 + 背光面柔暗）
+      var coneG = ctx.createLinearGradient(x - nx * baseW, y - ny * baseW, x + nx * baseW, y + ny * baseW);
+      coneG.addColorStop(0, 'rgba(255,242,228,' + (0.34 * d).toFixed(3) + ')');
+      coneG.addColorStop(0.5, 'rgba(232,170,144,' + (0.24 * d).toFixed(3) + ')');
+      coneG.addColorStop(1, 'rgba(138,76,56,' + (0.22 * d).toFixed(3) + ')');
+      ctx.fillStyle = coneG;
+      ctx.beginPath();
+      ctx.moveTo(x - nx * baseW, y - ny * baseW);
+      ctx.quadraticCurveTo(x + px * 0.45 - nx * baseW * 0.35, y + py * 0.45 - ny * baseW * 0.35, tx, ty);
+      ctx.quadraticCurveTo(x + px * 0.45 + nx * baseW * 0.35, y + py * 0.45 + ny * baseW * 0.35, x + nx * baseW, y + ny * baseW);
+      ctx.closePath();
+      ctx.fill();
+
+      // 帐篷顶端张力微亮光斑
+      var tent = ctx.createRadialGradient(tx - 2, ty - 2, 1, tx, ty, R * 0.72);
+      tent.addColorStop(0, 'rgba(255,246,236,' + (0.36 * d).toFixed(3) + ')');
+      tent.addColorStop(1, 'rgba(232,162,138,0)');
+      ctx.fillStyle = tent;
+      ctx.beginPath(); ctx.arc(tx, ty, R * 0.72, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  // 收敛精华液晕开的水膜高光扩散圈
+  if (S.serumFilms && S.serumFilms.length) {
+    ctx.save();
+    for (var fi = 0; fi < S.serumFilms.length; fi++) {
+      var sf = S.serumFilms[fi];
+      var a = clamp(sf.life, 0, 1);
+      var rg = ctx.createRadialGradient(sf.x, sf.y, sf.r * 0.2, sf.x, sf.y, sf.r);
+      rg.addColorStop(0, 'rgba(205,255,244,' + (0.10 * a).toFixed(3) + ')');
+      rg.addColorStop(0.72, 'rgba(165,245,228,' + (0.24 * a).toFixed(3) + ')');
+      rg.addColorStop(1, 'rgba(165,245,228,0)');
+      ctx.fillStyle = rg;
+      ctx.beginPath(); ctx.arc(sf.x, sf.y, sf.r, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = 'rgba(235,255,250,' + (0.42 * a).toFixed(3) + ')';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath(); ctx.arc(sf.x, sf.y, sf.r * 0.88, -0.9, 0.5); ctx.stroke();
     }
     ctx.restore();
   }
@@ -1533,7 +1632,7 @@ function resetLevel(li) {
   S.slips = 0; S.reverses = 0; S.rough = 0; S.wrong = 0;
   S.chips = 0; S.pokes = 0; S.plucks = 0;
   S.particles = []; S.flying = []; S.floats = []; S.sparkles = [];
-  S.trophies = [];
+  S.trophies = []; S.serumFilms = []; S.scrubberPile = 0;
   S.wash = null; S.washDone = false;
   S.result = null; S.resultT = 0; S.endAt = 0;
   S.shakeAmt = 0;
@@ -1797,7 +1896,19 @@ function onDown(p) {
   S.pointer.seen = true;
 
   if (S.phase === 'title') {
+    if (S.showCollection) {
+      if (!S.ui.collectionCard || !hitRect(p, S.ui.collectionCard) || (S.ui.collectionClose && hitRect(p, S.ui.collectionClose))) {
+        Audio.tap();
+        S.showCollection = false;
+      }
+      return;
+    }
     var save = loadSave();
+    if (S.ui.titleCollection && hitRect(p, S.ui.titleCollection)) {
+      Audio.tap();
+      S.showCollection = true;
+      return;
+    }
     if (hitRect(p, S.ui.titlePlay)) {
       Audio.tap();
       var nxt = getNextPlayableLevel(save);
@@ -1937,14 +2048,19 @@ function applyRepairAt(x, y, strength) {
   if (isSerum) {
     Audio.drop();
     spawnParticles(x, y, 2, 'rgba(182,248,236,0.9)', 28);
+    if (!S.serumFilms) S.serumFilms = [];
+    if (S.serumFilms.length < 16) {
+      S.serumFilms.push({ x: x, y: y, r: 8, maxR: 56, life: 1 });
+    }
   } else {
     Audio.roll();
     if (Math.random() < 0.35) spawnParticles(x + (Math.random() - 0.5) * 18, y + (Math.random() - 0.5) * 10, 1, 'rgba(205,252,244,0.75)', 18);
   }
   var hitAny = false;
+  var rad = isSerum ? 56 : 48;
   for (var i = 0; i < S.hairs.length; i++) {
     var h = S.hairs[i];
-    if (Math.hypot(x - h.x, y - h.y) > 48) continue;
+    if (Math.hypot(x - h.x, y - h.y) > rad) continue;
     if (h.red > 0.05) { h.red = Math.max(0, h.red - strength * 0.015); hitAny = true; }
     if (h.done && h.repaired < 1) {
       h.repaired = Math.min(1, h.repaired + strength * 0.014);
@@ -2102,7 +2218,12 @@ function onMove(p) {
         dot.clean = Math.max(dot.clean, clamp(h.p * 1.18 - sdi * 0.02, 0, 1));
       }
     }
-    if (h.p >= 1) completeTarget(S.holding);
+    S.scrubberPile = Math.min(1, (S.scrubberPile || 0) + d / 72);
+    if (h.p >= 1) {
+      S.scrubberPile = 0;
+      spawnParticles(S.tip.x, S.tip.y - 6, 10, '#f4e6c6', 92);
+      completeTarget(S.holding);
+    }
     return;
   }
 
@@ -3874,6 +3995,19 @@ function drawActiveTool() {
     bladeG.addColorStop(1, '#8c96a2');
     ctx.fillStyle = bladeG;
     roundRect(ctx, -4, -13, 38, 26, 4); ctx.fill();
+    // 铲头前沿实时推积的乳白油脂白头泥团！
+    var pile = S.scrubberPile || 0;
+    if (pile > 0.05) {
+      var pr = 3 + pile * 6.5;
+      ctx.fillStyle = 'rgba(246,236,208,0.94)';
+      ctx.beginPath();
+      ctx.ellipse(-4, 0, pr * 0.72, Math.min(12.5, 4 + pile * 8.5), 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255,252,244,0.72)';
+      ctx.beginPath();
+      ctx.arc(-5, -pr * 0.35, pr * 0.3, 0, Math.PI * 2);
+      ctx.fill();
+    }
     ctx.fillStyle = '#f8f5f2';
     ctx.strokeStyle = '#d4cbc2';
     ctx.lineWidth = 1.4;
@@ -4398,16 +4532,32 @@ function drawWashLayer() {
     ctx.beginPath(); ctx.arc(b.x - b.r * 0.3, b.y - b.r * 0.3, b.r * 0.28, 0, Math.PI * 2); ctx.fill();
   }
 
-  // 4. 拍干收尾：柔和温暖毛巾水光扫过全屏
+  // 4. 温水冲淋 + 拍干收尾：清透弧形水幕自上而下冲净泡沫，露出水光嫩肤！
   if (w.dry) {
     var prog = clamp(w.dryT / 1.1, 0, 1);
-    var sweepY = -120 + prog * (H + 260);
-    var sw = ctx.createLinearGradient(0, sweepY - 120, 0, sweepY + 120);
-    sw.addColorStop(0, 'rgba(255,250,244,0)');
-    sw.addColorStop(0.5, 'rgba(255,252,248,0.45)');
-    sw.addColorStop(1, 'rgba(255,250,244,0)');
-    ctx.fillStyle = sw;
-    ctx.fillRect(0, sweepY - 120, W, 240);
+    var sweepY = -100 + prog * (H + 220);
+    // 冲淋水幕弧形清透水膜
+    var waterG = ctx.createLinearGradient(0, sweepY - 130, 0, sweepY + 40);
+    waterG.addColorStop(0, 'rgba(215,248,255,0)');
+    waterG.addColorStop(0.55, 'rgba(220,250,255,0.28)');
+    waterG.addColorStop(0.88, 'rgba(255,255,255,0.52)');
+    waterG.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = waterG;
+    ctx.beginPath();
+    ctx.moveTo(0, sweepY - 130);
+    ctx.lineTo(W, sweepY - 130);
+    ctx.lineTo(W, sweepY + 12);
+    ctx.quadraticCurveTo(W * 0.5, sweepY + 42, 0, sweepY + 12);
+    ctx.closePath();
+    ctx.fill();
+
+    // 水幕前缘晶莹细水珠
+    for (var wd = 0; wd < 9; wd++) {
+      var wdx = (wd + 0.5) * (W / 9) + Math.sin(S.t * 9 + wd) * 6;
+      var wdy = sweepY + 14 + Math.sin(wd * 1.4) * 10;
+      ctx.fillStyle = 'rgba(255,255,255,0.68)';
+      ctx.beginPath(); ctx.ellipse(wdx, wdy, 2.2, 4.5, 0, 0, Math.PI * 2); ctx.fill();
+    }
   }
 
   // 洗脸指尖柔光圈
@@ -4491,11 +4641,25 @@ function drawTitle() {
     : (nextIdx > 0 ? ('继续第 ' + LEVELS[nextIdx].id + ' 关护理') : '🎲 接诊随机客人');
   ctx.fillText(mainBtnLabel, W * 0.5, by + 30);
 
-  // 选关标题 + 完美完整标本收集进度
+  // 选关标题 + 可点击「🏆 完美标本馆」入口胶囊
   var perfCnt = getPerfectCollectionCount(save);
-  ctx.fillStyle = 'rgba(255,232,214,0.58)';
-  ctx.font = '11px "PingFang SC","Microsoft YaHei",sans-serif';
-  ctx.fillText('逐关解锁 ' + clearedCnt + '/' + LEVELS.length + ' · 🏆 完美完整标本 ' + perfCnt + '/9', W * 0.5, 256);
+  var cLabel = '🏆 完美标本馆 ' + perfCnt + '/9 ›';
+  ctx.font = '600 11px "PingFang SC","Microsoft YaHei",sans-serif';
+  var cpW = ctx.measureText(cLabel).width + 22, cpH = 22;
+  var cpX = W * 0.5 + 8, cpY = 242;
+  S.ui.titleCollection = { x: cpX, y: cpY, w: cpW, h: cpH };
+  ctx.textAlign = 'right';
+  ctx.fillStyle = 'rgba(255,232,214,0.56)';
+  ctx.fillText('逐关解锁 ' + clearedCnt + '/' + LEVELS.length, W * 0.5 - 2, 256);
+
+  ctx.fillStyle = 'rgba(248,214,132,0.16)';
+  roundRect(ctx, cpX, cpY, cpW, cpH, 11); ctx.fill();
+  ctx.strokeStyle = 'rgba(248,214,132,0.45)';
+  ctx.lineWidth = 1;
+  roundRect(ctx, cpX, cpY, cpW, cpH, 11); ctx.stroke();
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#fae0a2';
+  ctx.fillText(cLabel, cpX + cpW * 0.5, cpY + 15);
 
   // 8 关精美选关卡片（2列×4行，带解锁锁态、待挑战高亮、星级、工具数）
   S.ui.titleLevels = [];
@@ -4661,6 +4825,154 @@ function drawTitle() {
   ctx.fillStyle = 'rgba(255,232,214,0.34)';
   ctx.font = '10.5px "PingFang SC","Microsoft YaHei",sans-serif';
   ctx.fillText('戴上耳机体验更沉浸的 ASMR 轻疗愈', W * 0.5, H - 28);
+  ctx.restore();
+}
+
+var SPECIMEN_CATALOG = [
+  { type: 'hair',            name: '眉边杂毛',   lv: '第1关' },
+  { type: 'pore_cluster',    name: '鼻梁黑头群', lv: '第2关' },
+  { type: 'giant_blackhead', name: '陈年黑头栓', lv: '第2关' },
+  { type: 'pimple',          name: '成熟爆浆痘', lv: '第3关' },
+  { type: 'underhair',       name: '皮下卷曲毛', lv: '第4关' },
+  { type: 'sebum_patch',     name: '表层油脂带', lv: '第5关' },
+  { type: 'dryskin',         name: '干裂死皮',   lv: '第5关' },
+  { type: 'milia',           name: '眼周脂肪粒', lv: '第6关' },
+  { type: 'blackhead',       name: '顽固黑头',   lv: '第6关' }
+];
+
+function drawSpecimenIcon(type, scale) {
+  ctx.save();
+  if (scale) ctx.scale(scale, scale);
+  if (type === 'underhair') {
+    ctx.strokeStyle = '#33221a'; ctx.lineWidth = 1.8; ctx.lineCap = 'round';
+    ctx.beginPath();
+    for (var a = 0; a < 14; a++) {
+      var ang = a * 0.65, rad = 2 + a * 0.72;
+      var px = Math.cos(ang) * rad, py = Math.sin(ang) * rad * 0.75;
+      if (a === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    }
+    ctx.stroke();
+  } else if (type === 'hair') {
+    ctx.strokeStyle = '#2d1d16'; ctx.lineWidth = 2; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(-10, 8); ctx.quadraticCurveTo(-2, -6, 11, -9); ctx.stroke();
+    ctx.fillStyle = 'rgba(246,232,212,0.92)'; ctx.strokeStyle = '#b4947a'; ctx.lineWidth = 0.8;
+    ctx.beginPath(); ctx.ellipse(-10, 8, 3.2, 2.2, -0.4, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  } else if (type === 'giant_blackhead' || type === 'blackhead') {
+    var big = type === 'giant_blackhead';
+    ctx.fillStyle = '#e8cc92';
+    ctx.beginPath(); ctx.ellipse(0, 2, big ? 4.8 : 3.6, big ? 10 : 7.5, 0.25, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#3d261c';
+    ctx.beginPath(); ctx.arc(2.2, -5.5, big ? 4.2 : 3.2, 0, Math.PI * 2); ctx.fill();
+  } else if (type === 'pimple') {
+    ctx.fillStyle = '#f8e6bd'; ctx.strokeStyle = '#d4b47c'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.arc(0, 0, 6.2, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(-2, -2, 2, 0, Math.PI * 2); ctx.fill();
+  } else if (type === 'milia') {
+    ctx.fillStyle = '#ffffff'; ctx.strokeStyle = '#d6c8bc'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.arc(0, 0, 5.8, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = 'rgba(255,255,255,0.9)'; ctx.beginPath(); ctx.arc(-1.8, -1.8, 1.8, 0, Math.PI * 2); ctx.fill();
+  } else if (type === 'pore_cluster') {
+    ctx.fillStyle = '#f6efe5'; ctx.strokeStyle = '#cabaa8'; ctx.lineWidth = 1;
+    roundRect(ctx, -13, -6, 26, 13, 5); ctx.fill(); ctx.stroke();
+    for (var sp = -8; sp <= 8; sp += 4) {
+      ctx.strokeStyle = '#e2c48c'; ctx.lineWidth = 1.1;
+      ctx.beginPath(); ctx.moveTo(sp, 1); ctx.lineTo(sp, -5); ctx.stroke();
+      ctx.fillStyle = '#472e22'; ctx.beginPath(); ctx.arc(sp, 1.5, 1.4, 0, Math.PI * 2); ctx.fill();
+    }
+  } else if (type === 'dryskin') {
+    ctx.fillStyle = 'rgba(246,236,224,0.92)'; ctx.strokeStyle = '#cfbda8'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(-8, 4); ctx.quadraticCurveTo(0, -10, 9, -2); ctx.quadraticCurveTo(3, 8, -8, 4); ctx.fill(); ctx.stroke();
+  } else {
+    ctx.fillStyle = '#f2e4c4';
+    ctx.beginPath(); ctx.arc(-3, 1, 4, 0, Math.PI * 2); ctx.arc(3, -1, 4.5, 0, Math.PI * 2); ctx.arc(0, 4, 3.2, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.restore();
+}
+
+function drawCollectionModal() {
+  var save = loadSave();
+  var pmap = save.perfectTypes || {};
+  var got = getPerfectCollectionCount(save);
+
+  ctx.save();
+  ctx.fillStyle = 'rgba(18,10,6,0.78)';
+  ctx.fillRect(0, 0, W, H);
+
+  var cw = W - 36, ch = 536, cx0 = 18, cy0 = (H - ch) * 0.5;
+  S.ui.collectionCard = { x: cx0, y: cy0, w: cw, h: ch };
+
+  var bgG = ctx.createLinearGradient(cx0, cy0, cx0, cy0 + ch);
+  bgG.addColorStop(0, '#fffaf4');
+  bgG.addColorStop(1, '#f4ebe0');
+  ctx.fillStyle = bgG;
+  roundRect(ctx, cx0, cy0, cw, ch, 26); ctx.fill();
+
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#3a2119';
+  ctx.font = '700 20px "PingFang SC","Microsoft YaHei",sans-serif';
+  ctx.fillText('🏆 白瓷标本收藏馆', W * 0.5, cy0 + 38);
+
+  ctx.fillStyle = '#8b6856';
+  ctx.font = '11.5px "PingFang SC","Microsoft YaHei",sans-serif';
+  ctx.fillText('温柔清理不扯断即可点亮完整标本（' + got + ' / 9）', W * 0.5, cy0 + 62);
+
+  // 3×3 白瓷展格
+  var cols = 3, gap = 10, pad = 18;
+  var tileW = (cw - pad * 2 - gap * 2) / 3;
+  var tileH = 118;
+  var gx0 = cx0 + pad, gy0 = cy0 + 82;
+
+  for (var i = 0; i < SPECIMEN_CATALOG.length; i++) {
+    var sp = SPECIMEN_CATALOG[i];
+    var col = i % cols, row = Math.floor(i / cols);
+    var tx = gx0 + col * (tileW + gap);
+    var ty = gy0 + row * (tileH + gap);
+    var cnt = pmap[sp.type] || 0;
+    var has = cnt > 0;
+
+    ctx.save();
+    ctx.fillStyle = has ? '#ffffff' : 'rgba(150,122,102,0.10)';
+    roundRect(ctx, tx, ty, tileW, tileH, 16); ctx.fill();
+    ctx.strokeStyle = has ? 'rgba(232,174,78,0.68)' : 'rgba(150,122,102,0.20)';
+    ctx.lineWidth = has ? 1.5 : 1;
+    roundRect(ctx, tx, ty, tileW, tileH, 16); ctx.stroke();
+
+    if (has) {
+      var halo = ctx.createRadialGradient(tx + tileW * 0.5, ty + 44, 2, tx + tileW * 0.5, ty + 44, 26);
+      halo.addColorStop(0, 'rgba(248,214,132,0.34)');
+      halo.addColorStop(1, 'rgba(248,214,132,0)');
+      ctx.fillStyle = halo;
+      ctx.beginPath(); ctx.arc(tx + tileW * 0.5, ty + 44, 26, 0, Math.PI * 2); ctx.fill();
+
+      ctx.save();
+      ctx.translate(tx + tileW * 0.5, ty + 44);
+      drawSpecimenIcon(sp.type, 1.22);
+      ctx.restore();
+    } else {
+      ctx.fillStyle = 'rgba(138,108,88,0.35)';
+      ctx.font = '700 22px sans-serif';
+      ctx.fillText('?', tx + tileW * 0.5, ty + 52);
+    }
+
+    ctx.fillStyle = has ? '#3d241a' : 'rgba(102,76,62,0.58)';
+    ctx.font = '600 11.5px "PingFang SC","Microsoft YaHei",sans-serif';
+    ctx.fillText(sp.name, tx + tileW * 0.5, ty + 88);
+
+    ctx.fillStyle = has ? '#d49032' : 'rgba(138,108,88,0.52)';
+    ctx.font = '600 9.5px "PingFang SC","Microsoft YaHei",sans-serif';
+    ctx.fillText(has ? ('✨ 已收 ' + cnt + ' 件') : (sp.lv + '出现'), tx + tileW * 0.5, ty + 106);
+    ctx.restore();
+  }
+
+  // 底部关闭按钮
+  var bW = 164, bH = 42, bX = (W - bW) * 0.5, bY = cy0 + ch - 56;
+  S.ui.collectionClose = { x: bX, y: bY, w: bW, h: bH };
+  ctx.fillStyle = '#efc086';
+  roundRect(ctx, bX, bY, bW, bH, 21); ctx.fill();
+  ctx.fillStyle = '#3a2119';
+  ctx.font = '600 14.5px "PingFang SC","Microsoft YaHei",sans-serif';
+  ctx.fillText('返回选关', W * 0.5, bY + 26);
+
   ctx.restore();
 }
 
@@ -5258,6 +5570,14 @@ function loop(ts) {
   if (S.phase === 'result') S.resultT = Math.min(1, S.resultT + dt * 2.4);
 
   if (S.titleToastT > 0) S.titleToastT = Math.max(0, S.titleToastT - dt);
+  if (S.serumFilms && S.serumFilms.length) {
+    for (var sfi = S.serumFilms.length - 1; sfi >= 0; sfi--) {
+      var sf = S.serumFilms[sfi];
+      sf.r = Math.min(sf.maxR, sf.r + dt * 62);
+      sf.life -= dt * 1.15;
+      if (sf.life <= 0) S.serumFilms.splice(sfi, 1);
+    }
+  }
   if (S.phase === 'play' || S.phase === 'wash') {
     S.spaDropT -= dt;
     if (S.spaDropT <= 0) {
@@ -5270,6 +5590,7 @@ function loop(ts) {
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
   if (S.phase === 'title') {
     drawTitle();
+    if (S.showCollection) drawCollectionModal();
   } else {
     // 微妙自然呼吸起伏（3.8秒柔和吸呼周期：面部微微膨胀+轻柔起伏，营造活生生躺卧感）
     var breathWave = Math.sin(S.t * 1.65) * 0.65 + Math.sin(S.t * 3.3 - 0.6) * 0.18;

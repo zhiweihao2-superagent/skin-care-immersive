@@ -1,0 +1,13 @@
+{
+  "description": "肌肤护理 · 沉浸式 ASMR 轻疗愈微信小游戏",
+  "setting": {
+    "urlCheck": false,
+    "es6": true,
+    "enhance": true,
+    "postcss": true,
+    "minified": true
+  },
+  "compileType": "game",
+  "appid": "touristappid",
+  "projectname": "skin-care-immersive"
+}
